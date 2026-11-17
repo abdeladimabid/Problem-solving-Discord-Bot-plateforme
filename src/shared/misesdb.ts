@@ -23,7 +23,7 @@ import { cleanConcepts, conceptsPrompt, getConcepts, knownConcepts, suggestScope
 import { aiBudgetOk, aiBudgetUse } from "./db.ts";
 import { getBrief, simplonText } from "./briefs.ts";
 import type { MiseContent, MiseEvent, Situation, TakerData } from "./mises.ts";
-import { N_QCM, N_SITUATIONS, QCM_RULES, QCM_SHARE, SIT_RULES, adviceChecks, miseCounts, readJson } from "./mises.ts";
+import { NO_PROBLEM, N_QCM, N_SITUATIONS, QCM_RULES, QCM_SHARE, SIT_RULES, adviceChecks, miseCounts, readJson } from "./mises.ts";
 /** The barème asked: automatic (by difficulty, the QCM a share of the score; the default) or the file's own points. */
 const scoringOf = (b: any) => (b?.scoring === "file" ? undefined : { qcmShare: Number.isFinite(Number(b?.qcmShare)) && b?.qcmShare !== "" && b?.qcmShare != null ? Math.max(0, Math.min(50, Math.round(Number(b.qcmShare)))) : QCM_SHARE });
 
@@ -41,7 +41,9 @@ export interface MiseTakerRow { id: number; mise_id: number; guild_id: string; d
 export interface MiseSettings { minutes: number; noPaste: boolean; channel: boolean; testers: string[]; lockScreen: boolean; brief: { id: number; title: string } | null; oneDevice: boolean; netAlerts: boolean;
   files: boolean; maxFiles: number; fileKB: number;
   /** its scope in the Fiche niveaux: the capacities it covers (5 items each at least) */
-  concepts: string[] }
+  concepts: string[];
+  /** how a situation is graded: its automatic checks, or its logic and syntax (the AI's verdict, no test) */
+  grading: "checks" | "logic" }
 
 const parse = <T>(s: string | null | undefined, d: T): T => { try { const v = s ? JSON.parse(s) : d; return v ?? d; } catch { return d; } };
 const str = (v: unknown, n: number) => String(v ?? "").replace(/\r\n/g, "\n").trim().slice(0, n);
@@ -51,8 +53,10 @@ export const settingsOf = (m: Pick<MiseRow, "settings">): MiseSettings => {
   return { minutes: Math.max(0, Math.min(600, Math.round(Number(s.minutes) || 0))), noPaste: s.noPaste === true, channel: s.channel === true, testers: ids(s.testers).slice(0, 10),
     lockScreen: s.lockScreen === true, brief: briefRef(s.brief), oneDevice: s.oneDevice !== false, netAlerts: s.netAlerts !== false,
     files: s.files !== false, maxFiles: Math.max(1, Math.min(20, Math.round(Number(s.maxFiles) || 8))), fileKB: Math.max(5, Math.min(100, Math.round(Number(s.fileKB) || 20))),
-    concepts: (Array.isArray(s.concepts) ? s.concepts : []).map(String).filter((c: string) => /^S\d{1,2}\.[CFMBE]\d{1,2}$/.test(c)).slice(0, 30) };
+    concepts: (Array.isArray(s.concepts) ? s.concepts : []).map(String).filter((c: string) => /^S\d{1,2}\.[CFMBE]\d{1,2}$/.test(c)).slice(0, 30),
+    grading: s.grading === "logic" ? "logic" : "checks" };
 };
+const byLogic = (m: Pick<MiseRow, "settings">) => settingsOf(m).grading === "logic";
 /**
  * The Fiche niveaux for a request: the codes the class knows, and the capacities to cover: the ones ticked (b.concepts),
  * else the file's own list, else (when asked) the ones of its brief or week.
@@ -418,6 +422,7 @@ const pickSettings = (s: any) => {
   if (s && "maxFiles" in s) o.maxFiles = Math.max(1, Math.min(20, Math.round(Number(s.maxFiles) || 8)));
   if (s && "fileKB" in s) o.fileKB = Math.max(5, Math.min(100, Math.round(Number(s.fileKB) || 20)));
   if (s && "concepts" in s) o.concepts = (Array.isArray(s.concepts) ? s.concepts : []).map(String).filter((c: string) => /^S\d{1,2}\.[CFMBE]\d{1,2}$/.test(c)).slice(0, 30);
+  if (s && "grading" in s) o.grading = s.grading === "logic" ? "logic" : "checks";
   return o;
 };
 
@@ -654,7 +659,7 @@ export async function learnerInfo(env: Env, takerId: number) {
   const mt = forTaker(m, t);
   return { title: m.title, metier: c.metier, status: t.status === "submitted" ? "submitted" : statusOf(mt), taker: t.status, name: p?.name ?? null,
     n: { situations: c.situations.length, qcm: c.qcm.length }, startsAt: mt.starts_at, endsAt: mt.ends_at, minutes: t.minutes ?? null, now: now(), noPaste: st.noPaste,
-    lockScreen: st.lockScreen, lockWhy: t.status === "locked" || t.status === "resume" ? lockWhy(t) : null };
+    lockScreen: st.lockScreen, grading: st.grading, lockWhy: t.status === "locked" || t.status === "resume" ? lockWhy(t) : null };
 }
 /** Why their session stopped (the last "lock" event): fullscreen, hidden, blur, reload. */
 const lockWhy = (t: Pick<MiseTakerRow, "events">) => String(parse<MiseEvent[]>(t.events, []).filter((e) => e[1] === "lock").at(-1)?.[4] ?? "fullscreen");
@@ -693,11 +698,11 @@ export async function startTaker(env: Env, takerId: number) {
   const ai = parse<Record<string, { categories: string[] }[]>>(t.ai, {});
   const checks = parse<TakerData["checks"]>(t.checks, {});
   return {
-    paper: paperOf(c), answers: parse(t.answers, {}), spent: parse(t.spent, {}), cur: t.cur_item ?? c.situations[0]?.id ?? "q1",
+    paper: paperOf(c, { logic: byLogic(m) }), answers: parse(t.answers, {}), spent: parse(t.spent, {}), cur: t.cur_item ?? c.situations[0]?.id ?? "q1",
     // the last automatic checks and AI categories of each situation (labels only)
     checks: Object.fromEntries(Object.entries(checks).map(([k, v]) => [k, (v.results ?? []).map((r) => ({ id: r.id, ok: r.ok }))])),
     ai: Object.fromEntries(Object.entries(ai).map(([k, v]) => [k, { left: Math.max(0, AI_CHECKS_PER_ITEM - v.filter((x: any) => !x.submit).length), last: (v.filter((x: any) => !x.submit).at(-1)?.categories ?? []).map((id) => ({ id, label: categoryLabel(id) })) }])),
-    endsAt: ends, now: t0, noPaste: settingsOf(m).noPaste, lockScreen: settingsOf(m).lockScreen, status: "active",
+    endsAt: ends, now: t0, noPaste: settingsOf(m).noPaste, lockScreen: settingsOf(m).lockScreen, grading: settingsOf(m).grading, status: "active",
     files: { allow: settingsOf(m).files, max: settingsOf(m).maxFiles, kb: settingsOf(m).fileKB, exts: FILE_EXTS },
   };
 }
@@ -812,6 +817,7 @@ export async function runItem(env: Env, takerId: number, b: any) {
   const s = c.situations.find((x) => x.id === String(b.item));
   if (!s) throw new MiseError("unknown item");
   const files = filesOf(m, s, b.files);
+  const logic = byLogic(m);
   const measure: any = { probes: b.measured?.probes && typeof b.measured.probes === "object" ? b.measured.probes : {}, console: str(b.measured?.console, 20000),
     rows: Array.isArray(b.measured?.rows) ? b.measured.rows.slice(0, 200) : null };
   let output: string | null = null, error: string | null = null;
@@ -827,21 +833,27 @@ export async function runItem(env: Env, takerId: number, b: any) {
       output = outs[0].out; error = outs[0].ok ? null : outs[0].err || null;
       // each output check with the input it asks for
       const byStdin = new Map(stdins.map((x, i) => [x, outs[i].out]));
-      const results = s.checks.map((k) => k.type === "output" ? { id: k.id, ok: evaluateChecks({ checks: [k], files: s.files }, files, { output: byStdin.get(k.stdin ?? "") ?? "" })[0].ok } : evaluateChecks({ checks: [k], files: s.files }, files, measure)[0]);
+      const results = logic ? null : s.checks.map((k) => k.type === "output" ? { id: k.id, ok: evaluateChecks({ checks: [k], files: s.files }, files, { output: byStdin.get(k.stdin ?? "") ?? "" })[0].ok } : evaluateChecks({ checks: [k], files: s.files }, files, measure)[0]);
       await storeRun(env, t.id, s.id, files, results, 1);
-      return { output, stderr: error, checks: labelled(s, results) };
+      return { output, stderr: error, checks: results ? labelled(s, results) : [] };
     } catch (e) {
       if (e instanceof RunnerUnavailable) return { error: "Exécution indisponible, réessaie dans un instant." };
       throw e;
     }
   }
-  const results = evaluateChecks(s, files, measure);
+  // graded on the logic: the code is saved, no test counts (the AI's verdict does)
+  const results = logic ? null : evaluateChecks(s, files, measure);
   await storeRun(env, t.id, s.id, files, results, 0);
-  return { checks: labelled(s, results) };
+  return { checks: results ? labelled(s, results) : [] };
 }
 const labelled = (s: Situation, results: { id: string; ok: boolean }[]) => results.map((r) => ({ id: r.id, label: s.checks.find((k) => k.id === r.id)?.label ?? "", ok: r.ok }));
-async function storeRun(env: Env, takerId: number, item: string, files: Record<string, string>, results: { id: string; ok: boolean }[], server: number) {
+async function storeRun(env: Env, takerId: number, item: string, files: Record<string, string>, results: { id: string; ok: boolean }[] | null, server: number) {
   const t0 = now();
+  if (!results) {
+    await run(env, "UPDATE mise_takers SET answers = json_set(COALESCE(answers, '{}'), ?, json(?)), last_seen = ? WHERE id = ?", `$.${item}`, JSON.stringify({ files }), t0, takerId);
+    await pushEvent(env, takerId, [t0, "run", item, server, ""]);
+    return;
+  }
   await run(env, "UPDATE mise_takers SET answers = json_set(COALESCE(answers, '{}'), ?, json(?)), checks = json_set(COALESCE(checks, '{}'), ?, json(?)), last_seen = ? WHERE id = ?",
     `$.${item}`, JSON.stringify({ files }), `$.${item}`, JSON.stringify({ at: t0, results }), t0, takerId);
   await pushEvent(env, takerId, [t0, "run", item, server, results.filter((r) => r.ok).length + "/" + results.length]);
@@ -864,10 +876,14 @@ export async function aiCheck(env: Env, takerId: number, b: any, o: { submit?: b
   const files = filesOf(m, s, b.files ? b.files : parse<any>(t.answers, {})[s.id]?.files);
   const last = parse<TakerData["checks"]>(t.checks, {})[s.id]?.results ?? [];
   const failed = last.filter((r) => !r.ok).map((r) => s.checks.find((k) => k.id === r.id)?.label ?? "").filter(Boolean);
+  const logic = byLogic(m);
   let ask: Awaited<ReturnType<typeof askReview>>;
-  try { ask = await askReview(env, aiCheckSystem(), aiCheckUser(s, files, { failed, errors: str(b.errors, 800) }), 1, { maxTokens: 120 }); }
+  try { ask = await askReview(env, aiCheckSystem(), aiCheckUser(s, files, { failed, errors: str(b.errors, 800), logic }), 1, { maxTokens: 120 }); }
   catch { ask = { ok: false }; }
   const got = ask.ok ? filterCategories(ask.data) : null;
+  // graded on the logic: the verdict on these files is the situation's score (handed in, no answer: the teacher grades it)
+  if (logic && (got || o.submit)) await run(env, "UPDATE mise_takers SET answers = json_set(COALESCE(answers, '{}'), ?, json(?)), checks = json_set(COALESCE(checks, '{}'), ?, json(?)) WHERE id = ?",
+    `$.${s.id}`, JSON.stringify({ files }), `$.${s.id}`, JSON.stringify({ at: now(), results: [], logic: got ? got.categories[0] === NO_PROBLEM.id : null }), t.id);
   if (!got) return { error: "Vérification indisponible, réessaie plus tard.", left: AI_CHECKS_PER_ITEM - used };
   const entry = { at: now(), categories: got.categories, ...(o.submit ? { submit: true } : {}) };
   const r = await run(env, `UPDATE mise_takers SET ai = json_insert(json_insert(COALESCE(ai, '{}'), ?, json('[]')), ?, json(?)), last_seen = ? WHERE id = ?${o.submit ? "" : " AND (SELECT COUNT(*) FROM json_each(COALESCE(ai, '{}'), ?) WHERE json_extract(value, '$.submit') IS NULL) < ?"}`,
@@ -885,12 +901,15 @@ export async function submitTaker(env: Env, takerId: number, ctx: Ctx | null, au
   if (!r.meta.changes) return;
   await pushEvent(env, x.t.id, [now(), "submit", "", auto ? 1 : 0]);
   await refreshScore(env, x.t.id);
-  if (!auto && ctx) {
-    // the categories of the problems, for the class statistics (never shown as hints: the paper is handed in)
+  const logic = byLogic(x.m);
+  if ((!auto && ctx) || logic) {
+    // the categories of the problems, for the class statistics (never shown as hints: the paper is handed in);
+    // graded on the logic: this last verdict, on the code handed in, is the score (time up too)
     const c = contentOf(x.m);
     const answers = parse<any>(x.t.answers, {});
     const todo = c.situations.filter((s) => attempted(c, s.id, answers[s.id]));
-    ctx.waitUntil((async () => { for (const s of todo) await aiCheck(env, x.t.id, { item: s.id }, { submit: true }).catch(() => null); })());
+    const all = (async () => { for (const s of todo) await aiCheck(env, x.t.id, { item: s.id }, { submit: true }).catch(() => null); if (logic) await refreshScore(env, x.t.id); })();
+    if (ctx) ctx.waitUntil(all); else await all;
   }
 }
 

@@ -7844,6 +7844,13 @@ section("mises en situation: Claude's JSON checked strictly, the prompt, the pap
   check(M.scoreMise(c, data).items.m1.score === 100 && M.scoreMise(c, data).items.m1.auto === 75, "the teacher's grade replaces the automatic one");
   const noChecks = M.checkMise(JSON.stringify({ ...good(), situations: good().situations.map((s: any, i: number) => (i === 4 ? { ...s, checks: [] } : s)) }), opts).content!;
   check(M.scoreMise(noChecks, { answers: { m5: { files } }, checks: {}, grades: {} }).toGrade === 1, "a situation without automatic checks waits for the teacher");
+  // graded on the logic and the syntax: the AI's verdict, no test
+  const lg = (v: boolean | null) => M.scoreMise(c, { answers: { m1: { files } }, checks: { m1: { at: 1, results: [{ id: "c1", ok: false }], logic: v } }, grades: {} });
+  check(lg(true).items.m1.auto === 100 && lg(false).items.m1.auto === 0 && lg(null).items.m1.score === null && lg(null).toGrade === 1, "graded on the logic: accepted = 100, a problem = 0 (whatever the tests), no verdict = the teacher grades it");
+  const lpaper = M.paperOf(c, { logic: true });
+  check(lpaper.situations.every((s: any) => s.checks.length === 0) && M.paperOf(c).situations[0].checks.length > 0, "…the learner's page runs and shows no test");
+  const lu = M.aiCheckUser(s1, files, { logic: true, failed: ["Le titre affiché a changé"] });
+  check(lu.includes("logique et la syntaxe") && !lu.includes("Vérifications automatiques"), "…the AI judges the logic and the syntax, not the tests");
 
   // the AI's answer: only category ids survive
   check(JSON.stringify(M.filterCategories({ categories: ["logic", "Erreur de syntaxe", "logic", "line 3: use querySelector", "sql"], ligne: 3, explication: "Corrige…", code: "x = 1" })) === '{"categories":["logic","syntax","sql"]}', "line numbers, explanations, code, free text and duplicates dropped; labels mapped to their id");

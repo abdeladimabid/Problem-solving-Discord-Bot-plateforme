@@ -253,7 +253,7 @@ function toast(m) { var e = $("#toast"); e.textContent = m; e.classList.add("on"
 function savedMsg(m) { $("#saved").textContent = m; }
 
 // ---------------------------------------------------------------- state
-var P = null, A = {}, SPENT = {}, CHECKS = {}, AI = {}, CUR = null, ORDER = [], ENDS = null, OFFSET = 0, NOPASTE = false, DONE = false;
+var P = null, A = {}, SPENT = {}, CHECKS = {}, AI = {}, CUR = null, ORDER = [], ENDS = null, OFFSET = 0, NOPASTE = false, LOGIC = false, DONE = false;
 // full screen rule (like an assessment): leaving it stops the session until the teacher lets them back
 var LOCK = false, LOCKED = false, GRACE = 0, STARTED = false;
 var FS_OK = !!(document.fullscreenEnabled && document.documentElement.requestFullscreen);
@@ -294,7 +294,9 @@ function intro(info) {
   if (info.status === "closed" || info.status === "draft") return screen('<div class="big">🔒</div><h1>Cette mise en situation est fermée</h1><p class="muted">Demande à ton formateur si tu penses que c’est une erreur.</p>');
   // (QCM only: no code to run)
   var rules = [info.n.situations ? "💻 <span>" + info.n.situations + (info.n.situations > 1 ? " mises en situation avec du code (de la plus facile à la plus difficile)" : " mise en situation avec du code") + (info.n.qcm ? ", puis " + info.n.qcm + " QCM." : ".") + "</span>" : "📝 <span>" + info.n.qcm + " QCM : une seule bonne réponse par question.</span>",
-    info.n.situations ? "▶️ <span>Le bouton <b>Exécuter</b> lance ton code et les vérifications automatiques. <b>Vérifier mon code</b> te dit seulement le type de problème (3 fois par exercice).</span>" : "",
+    info.n.situations ? (info.grading === "logic"
+      ? "🧠 <span>Ton code est noté sur sa <b>logique</b> et sa <b>syntaxe</b>, pas sur des tests. <b>Vérifier mon code</b> te dit s’il est accepté, ou seulement le type de problème (3 fois par exercice). À l’envoi, ton code est vérifié une dernière fois.</span>"
+      : "▶️ <span>Le bouton <b>Exécuter</b> lance ton code et les vérifications automatiques. <b>Vérifier mon code</b> te dit seulement le type de problème (3 fois par exercice).</span>") : "",
     info.lockScreen ? "💾 <span>Tout est enregistré au fur et à mesure : tu peux revenir sur une question jusqu’à l’envoi.</span>" : "💾 <span>Tout est enregistré au fur et à mesure : tu peux recharger la page ou revenir sur une question jusqu’à l’envoi.</span>",
     info.lockScreen ? "🖥️ <span>Elle se passe <b>en plein écran</b>.</span>" : "🔎 <span>Tu peux chercher dans la documentation dans un autre onglet. Ton formateur voit quand tu quittes la page" + (info.noPaste ? "." : " et ce que tu colles.") + "</span>",
     info.lockScreen ? "🔒 <span>Si tu quittes le plein écran, changes d’onglet ou de fenêtre, <b>ta session s’arrête</b> : seul ton formateur peut te laisser revenir. Ton travail reste enregistré.</span>" : "",
@@ -331,7 +333,7 @@ function start() {
       return screen("<h1>Ce lien a expiré</h1>");
     }
     LOCKED = false; LOCK = !!r.lockScreen;
-    P = r.paper; A = r.answers || {}; SPENT = r.spent || {}; ENDS = r.endsAt; OFFSET = Date.now() / 1000 - r.now; NOPASTE = !!r.noPaste;
+    P = r.paper; A = r.answers || {}; SPENT = r.spent || {}; ENDS = r.endsAt; OFFSET = Date.now() / 1000 - r.now; NOPASTE = !!r.noPaste; LOGIC = r.grading === "logic";
     if (r.files) FILESET = r.files;
     Object.keys(r.checks || {}).forEach(function (k) { CHECKS[k] = r.checks[k]; });
     Object.keys(r.ai || {}).forEach(function (k) { AI[k] = r.ai[k]; });
@@ -659,7 +661,8 @@ function drawFeedback(err) {
   var st = AI[CUR];
   if (err) { box.innerHTML = '<p class="notice">' + esc(err) + "</p>"; return; }
   if (!st || !st.last || !st.last.length) { box.innerHTML = '<p class="muted small">Clique sur <b>Vérifier mon code</b> : tu sauras quel <b>type</b> de problème a ton code (pas où, ni comment le corriger). ' + (st ? st.left : 3) + " vérification(s) restante(s) pour cet exercice.</p>"; return; }
-  box.innerHTML = '<p class="small muted" style="margin:0">Type de problème détecté :</p>' + st.last.map(function (c) { return '<div class="cat' + (c.id === "none" ? " none" : "") + '">' + (c.id === "none" ? "✓ " : "⚠️ ") + esc(c.label) + "</div>"; }).join("")
+  // graded on the logic: « accepted », or the type of problem (never where, nor how to fix it)
+  box.innerHTML = '<p class="small muted" style="margin:0">' + (LOGIC ? "Résultat de la vérification :" : "Type de problème détecté :") + "</p>" + st.last.map(function (c) { return '<div class="cat' + (c.id === "none" ? " none" : "") + '">' + (c.id === "none" ? "✓ " : "⚠️ ") + esc(LOGIC && c.id === "none" ? "Logique et syntaxe correctes : réponse acceptée" : c.label) + "</div>"; }).join("")
     + '<p class="small muted" style="margin:0">' + st.left + " vérification(s) restante(s) pour cet exercice.</p>";
 }
 function drawConsole() {

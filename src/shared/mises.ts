@@ -455,13 +455,14 @@ export const itemIds = (c: MiseContent) => [...c.situations.map((s) => s.id), ..
  * the right choice. A check only sends what the page must measure (a selector, a property, an expression to
  * evaluate, the actions before measuring); the server compares the measure with the expected value.
  */
-export function paperOf(c: MiseContent) {
+export function paperOf(c: MiseContent, o: { logic?: boolean } = {}) {
   return {
     title: c.title, metier: c.metier,
     situations: c.situations.map((s) => ({
       id: s.id, title: s.title, context: s.context, difficulty: s.difficulty, notions: s.notions, runtime: s.runtime, points: s.points,
       files: s.files.map((f) => ({ name: f.name, lang: f.lang, starter: f.starter })), questions: s.questions, ...(s.schema ? { schema: s.schema } : {}),
-      checks: s.checks.map((k) => ({ id: k.id, label: k.label, ...probeOf(k) })),
+      // graded on the logic: no test runs (nor shows) on the learner's page
+      checks: o.logic ? [] : s.checks.map((k) => ({ id: k.id, label: k.label, ...probeOf(k) })),
     })),
     qcm: c.qcm.map((q) => ({ id: q.id, question: q.question, ...(q.code ? { code: q.code } : {}), choices: q.choices, points: q.points })),
   };
@@ -546,9 +547,13 @@ export function evaluateChecks(s: Pick<Situation, "checks" | "files">, files: Re
 
 // ------------------------------------------------------------------ scoring
 export interface ItemGrade { score: number | null; comment?: string; teacher?: boolean }
-export interface TakerData { answers: Record<string, any>; checks: Record<string, { at: number; results: { id: string; ok: boolean }[] }>; grades: Record<string, ItemGrade> }
+// logic: graded on its logic and syntax (the setting « grading: logic »): the AI's verdict on the code, no test
+// (true: accepted, false: a problem, null: the AI couldn't answer, the teacher grades it)
+export interface TakerData { answers: Record<string, any>; checks: Record<string, { at: number; results: { id: string; ok: boolean }[]; logic?: boolean | null }>; grades: Record<string, ItemGrade> }
 /** The automatic score of a situation: the share of its checks passed (null: no automatic check, the teacher grades it). */
 export function autoSituation(s: Pick<Situation, "checks" | "id">, checks: TakerData["checks"]): number | null {
+  const v = checks[s.id];
+  if (v && "logic" in v) return v.logic == null ? null : v.logic ? 100 : 0;
   if (!s.checks.length) return null;
   const r = checks[s.id]?.results ?? [];
   const passed = s.checks.filter((k) => r.find((x) => x.id === k.id)?.ok).length;
@@ -871,11 +876,12 @@ export function aiCheckSystem(): string {
 }
 const fence = (s: string) => String(s ?? "").replace(/<<</g, "‹‹‹").replace(/>>>/g, "›››");
 /** What the AI reads: the task, the likely mistakes, the checks' results, the reference solution, the learner's code. */
-export function aiCheckUser(s: Situation, files: Record<string, string>, o: { failed?: string[]; errors?: string } = {}): string {
+export function aiCheckUser(s: Situation, files: Record<string, string>, o: { failed?: string[]; errors?: string; logic?: boolean } = {}): string {
   return [
     `Situation : ${s.context}`, `Consigne :\n${s.questions.join("\n")}`, `Comportement attendu : ${s.expected}`,
     `Erreurs probables pour cet exercice : ${s.errorHints.join(", ")}`,
-    o.failed?.length ? `Vérifications automatiques qui échouent : ${o.failed.join(" ; ")}` : s.checks.length ? "Vérifications automatiques : aucune n'échoue (ou pas encore lancées)." : "",
+    o.logic ? "Notation sur la logique et la syntaxe : réponds [\"none\"] si le code est sans erreur de syntaxe et que sa logique fait ce que demande la consigne, même avec d'autres noms de variables, une autre structure ou d'autres libellés que la solution. Sinon, donne le type de problème."
+      : o.failed?.length ? `Vérifications automatiques qui échouent : ${o.failed.join(" ; ")}` : s.checks.length ? "Vérifications automatiques : aucune n'échoue (ou pas encore lancées)." : "",
     o.errors ? `Erreurs à l'exécution (données) :\n<<<\n${fence(o.errors).slice(0, 800)}\n>>>` : "",
     `Solution de référence (pour toi seulement) :\n${s.solution.map((f) => `--- ${f.name}\n${f.content.slice(0, 3000)}`).join("\n")}`,
     `Code de l'apprenant :\n${Object.keys(files).slice(0, 12).map((name) => `--- ${name}\n<<<\n${fence(String(files[name] ?? "")).slice(0, 5000)}\n>>>`).join("\n")}`,
