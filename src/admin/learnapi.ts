@@ -26,7 +26,7 @@ import { appJwt, GH_API, githubGet, installationToken } from "../shared/review/g
 import { classCompetencies, competencyMap, finalizeReview, reopenReview, rewardsOf, setManualCompetency } from "../shared/learning.ts";
 import { aiLines, makeProbes, memberInsights, scanLinks } from "../shared/review/insights.ts";
 import { attemptsOf, reassign, resultPrint } from "../shared/assess.ts";
-import { AssessError, completeMissing, generateQuestions, gradeTaker, promptSet, sameAssessment, sameQuestions, importPages, questionAi, invite, needsGrading, saveOptions, letBackIn, paperFor, questionsOf, releasedOf, retake, saveAssessment, sendResults, setGrade, settingsOf, takerLinks } from "../shared/assess.ts";
+import { AssessError, completeMissing, generateQuestions, gradeTaker, promptSet, sameAssessment, sameQuestions, importPages, questionAi, invite, needsGrading, saveOptions, testMe, letBackIn, paperFor, questionsOf, releasedOf, retake, saveAssessment, sendResults, setGrade, settingsOf, takerLinks } from "../shared/assess.ts";
 import type { AssessRow, TakerRow } from "../shared/assess.ts";
 import { planLinkIn } from "../shared/review/engine.ts";
 import { perMinuteWait, aiStatus } from "../shared/aikeys.ts";
@@ -766,7 +766,7 @@ async function route(env: Env, ctx: Ctx, path: string, method: string, body: any
       return ok({ ...r, papers: undefined, ...(await assessView(env, g, a.id)) });
     }
   }
-  if ((m = path.match(/^\/assessments\/(\d+)(?:\/(invite|retake|reassign|unlock|complete|grade|close|reopen|results|links|remove|share|link|options|reuse))?$/))) {
+  if ((m = path.match(/^\/assessments\/(\d+)(?:\/(invite|retake|reassign|unlock|complete|grade|close|reopen|results|links|remove|share|link|options|reuse|test))?$/))) {
     const g = await guild();
     const id = Number(m[1]);
     const a = await one<AssessRow>(env, "SELECT * FROM assessments WHERE id = ? AND guild_id = ?", id, g.id);
@@ -805,6 +805,11 @@ async function route(env: Env, ctx: Ctx, path: string, method: string, body: any
     }
     if (act === "reassign" && method === "POST") {
       const r = await reassign(env, g, id, body.students, { days: Number(body.days) || 3, send: body.send !== false });
+      return ok({ ...r, ...(await assessView(env, g, id)) });
+    }
+    // 🧪 the teacher takes it themself (a test paper: not counted, the assessment isn't opened for the class)
+    if (act === "test" && method === "POST") {
+      const r = await testMe(env, g, id, body.who, { send: body.send !== false });
       return ok({ ...r, ...(await assessView(env, g, id)) });
     }
     if (act === "options" && method === "POST") { await saveOptions(env, g, id, body); await libAssessment(env, g, id); return ok(await assessView(env, g, id)); }
@@ -951,7 +956,11 @@ async function assessView(env: Env, g: GuildRow, id: number) {
   const qs = questionsOf(a);
   const takers = await all<TakerRow & { name: string | null }>(env,
     `SELECT t.*, p.name FROM assessment_takers t LEFT JOIN players p ON p.guild_id = t.guild_id AND p.discord_id = t.discord_id WHERE t.assessment_id = ? ORDER BY p.name`, id);
-  const students = await withoutStaff(env, g.id, await all<{ discord_id: string; name: string | null }>(env, "SELECT discord_id, name FROM players WHERE guild_id = ? ORDER BY name", g.id));
+  const players = await all<{ discord_id: string; name: string | null }>(env, "SELECT discord_id, name FROM players WHERE guild_id = ? ORDER BY name", g.id);
+  const students = await withoutStaff(env, g.id, players);
+  // the teachers (🧪 « Test it myself »): their papers are tests, never counted in the class
+  const staffSet = await staffIds(env, g.id);
+  const staff = [...staffSet].map((d) => ({ discord_id: d, name: players.find((p) => p.discord_id === d)?.name ?? null, teacher: d === g.teacher_id }));
   const released = await releasedOf(env, id);
   // network alerts (an option): opened outside the class's network, or from several networks
   const net = settingsOf(a).netAlerts ? await netFlags(env, "quiz", takers.map((t) => t.id)) : {};
@@ -959,14 +968,14 @@ async function assessView(env: Env, g: GuildRow, id: number) {
   const history = await attemptsOf(env, id);
   const pj = (s: string | null, d: any) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
   return {
-    assessment: { ...a, questions: qs, settings: settingsOf(a) }, students,
+    assessment: { ...a, questions: qs, settings: settingsOf(a) }, students, staff,
     takers: takers.map((tk) => {
       let answers: any = {}, grades: any = {}, events: any[] = [];
       try { answers = JSON.parse(tk.answers || "{}"); } catch { answers = {}; }
       try { grades = JSON.parse(tk.grades || "{}"); } catch { grades = {}; }
       try { events = JSON.parse(tk.events || "[]"); } catch { events = []; }
       // a paper with a question not graded yet (old ones: "Correction automatique indisponible") shows as "to grade"
-      return { id: tk.id, discord_id: tk.discord_id, name: tk.name, status: tk.status === "graded" && needsGrading(tk) ? "submitted" : tk.status, pos: tk.pos, answered: Object.values(answers).filter((v: any) => (Array.isArray(v) ? v.length : String(v ?? "").trim())).length,
+      return { id: tk.id, discord_id: tk.discord_id, name: tk.name, ...(staffSet.has(tk.discord_id) ? { test: true } : {}), status: tk.status === "graded" && needsGrading(tk) ? "submitted" : tk.status, pos: tk.pos, answered: Object.values(answers).filter((v: any) => (Array.isArray(v) ? v.length : String(v ?? "").trim())).length,
         started_at: tk.started_at, deadline: tk.deadline, submitted_at: tk.submitted_at, locked_at: tk.locked_at, lock_reason: tk.lock_reason, resume_ok: tk.resume_ok, unlocks: tk.unlocks,
         score: tk.score, summary: tk.summary, answers, grades, events, open_until: tk.open_until ?? null, net: net[tk.id] ?? null,
         order: paperFor(qs, tk.seed, settingsOf(a).shuffle).map((q: any) => q.id),

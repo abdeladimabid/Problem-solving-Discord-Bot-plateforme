@@ -2517,6 +2517,7 @@ function renderAssessment() {
       <p class="iv-sum" style="margin:6px 0 0">${optsChips(a.settings)} <button class="ap-link" id="aa-opts">Change</button></p></div>
       <div class="toolbar" style="margin:0">
         ${a.questions.length ? `<button class="btn" id="aa-slides" title="One question per slide, to explain them to the class">▶ Present</button>` : ""}
+        ${a.questions.length ? `<button class="btn" id="aa-test" title="Take it yourself like a student: your own paper, by DM and in a new tab. Not counted in the class, the assessment isn't opened for the students">🧪 Test it myself</button>` : ""}
         <button class="btn primary" id="aa-inv">${A.takers.length ? "Invite more" : "Invite students"}</button>
         ${a.status !== "draft" && A.takers.length ? `<button class="btn" id="aa-retake" title="Students who missed it (absent, never started, handed in empty): their own link, even when it's closed">🔁 Retake</button>` : ""}
         ${a.status !== "draft" && A.takers.some((t) => t.status !== "invited") ? `<button class="btn" id="aa-reassign" title="Students who already took it: a new attempt replaces their paper (the earlier one is kept in their paper's history)">🔄 Reassign</button>` : ""}
@@ -2542,6 +2543,7 @@ function renderAssessment() {
   if ($("#aa-slides")) $("#aa-slides").onclick = () => lazyCall("assessSlides", AS.A, 0).catch((e) => toast(e.message, true));
   show(AS.tab);
   $("#aa-inv").onclick = () => inviteDialog();
+  if ($("#aa-test")) $("#aa-test").onclick = () => testMyselfDialog();
   if ($("#aa-retake")) $("#aa-retake").onclick = () => retakeDialog();
   if ($("#aa-reassign")) $("#aa-reassign").onclick = () => reassignDialog([]);
   $("#aa-opts").onclick = () => assessOptionsDialog();
@@ -2793,6 +2795,28 @@ function assessOptionsDialog(next = null) {
       if (next) next(); else { d.close(); toast("Options saved"); renderAssessment(); }
     } }]);
 }
+// 🧪 the teacher takes it like a student: their own paper (a test, never counted), by DM and opened in a new tab
+function testMyselfDialog() {
+  const { A } = AS, a = A.assessment, staff = A.staff || [];
+  let me = ""; try { me = localStorage.getItem("cb:me") || ""; } catch {}
+  const pick = staff.find((x) => x.discord_id === me) || staff.find((x) => x.teacher) || staff[0];
+  const mine = A.takers.find((t) => t.test && t.discord_id === pick?.discord_id);
+  openDialog("🧪 Test it myself", `
+    <p class="small" style="margin-top:4px">You get your own paper, like a student: by DM on Discord, and it opens in a new tab now. It runs with this assessment's options (${a.settings.minutes ? `${a.settings.minutes} min` : "no time limit"}${a.settings.reveal ? `, the solution ${a.settings.reveal} s after each answer` : ""}).</p>
+    <p class="small muted">It isn't opened for the class${a.status === "draft" ? " (it stays a draft)" : ""}, your paper is marked 🧪 test, it's left out of the class average and nothing goes to a record.${mine && mine.status !== "invited" ? " <b>Testing again gives you a fresh paper</b> (your current one is replaced)." : ""}</p>
+    ${staff.length > 1 ? `<label class="small" for="tm-me"><b>Which one are you?</b></label> <select id="tm-me">${staff.map((x) => `<option value="${esc(x.discord_id)}" ${x === pick ? "selected" : ""}>${esc(x.name || x.discord_id)}${x.teacher ? " (teacher)" : ""}</option>`).join("")}</select>` : ""}
+    ${!staff.length ? `<p class="small" style="color:var(--bad)">No teacher account is known for this class yet: use any ClassBot command in Discord once with your account, then try again.</p>` : ""}`,
+    staff.length ? [{ label: "Assign it to me", primary: true, action: async (d) => {
+      const who = $("#tm-me", d)?.value || pick.discord_id;
+      try { localStorage.setItem("cb:me", who); } catch {}
+      const tab = window.open("about:blank", "_blank");
+      let r;
+      try { r = await api(`/assessments/${a.id}/test`, { method: "POST", body: { who } }); } catch (e) { if (tab) tab.close(); throw e; }
+      if (tab) tab.location.href = r.url; else window.open(r.url, "_blank");
+      AS.A = r; d.close(); renderAssessment();
+      toast(r.sent ? "Your paper is open in a new tab (and in your Discord DMs)" : "Your paper is open in a new tab (the DM didn't go through)");
+    } }] : []);
+}
 async function inviteDialog() {
   const { A } = AS, a = A.assessment;
   // the options are always asked before the first invitation of an assessment
@@ -2886,7 +2910,7 @@ function assessLiveTab(root) {
       ${A.takers.filter((t) => ["submitted", "graded"].includes(t.status) && t.answered < n).length > 1 ? `<button class="btn small" id="lv-cmall" title="Everyone who sent their paper with questions not attempted">↩️ Finish the missing · ${A.takers.filter((t) => ["submitted", "graded"].includes(t.status) && t.answered < n).length}</button>` : ""}
       ${A.takers.some((t) => t.status === "invited") ? `<button class="btn small" id="lv-rmall">Remove those who haven't started</button>` : ""}<button class="btn small" id="lv-links">Copy all the links</button></span></div>
     ${table([
-      { label: "Student", sort: "name", html: (t) => `<a href="#/student/${t.discord_id}">${avatar(t.name, t.discord_id)} ${esc(t.name || t.discord_id)}</a>` },
+      { label: "Student", sort: "name", html: (t) => `<a href="#/student/${t.discord_id}">${avatar(t.name, t.discord_id)} ${esc(t.name || t.discord_id)}</a>${t.test ? ` <span class="tag">🧪 test</span>` : ""}` },
       { label: "Status", sort: "status", html: (t) => `${status(t.status === "locked" ? "failed" : t.status === "active" ? "active" : t.status === "graded" || t.status === "submitted" ? "solved" : "pending", STATUS[t.status] || t.status)}${t.attempt > 1 ? ` <span class="tag" title="Reassigned: the earlier attempts are in their paper">attempt ${t.attempt}</span>` : ""}
           ${t.status === "locked" ? `<div class="small">${t.lock_reason === "complete" ? "↩️ reopened: to answer the questions they didn't attempt" : esc(LOCK[t.lock_reason] || t.lock_reason || "")}${t.resume_ok && t.lock_reason !== "complete" ? " · <b>allowed back in</b>" : ""}</div>` : ""}
           ${t.open_until && t.open_until > nowS && !["submitted", "graded"].includes(t.status) ? `<div class="small">🔁 Retake until ${fmtDateTime(t.open_until)}</div>` : ""}` },
@@ -2943,10 +2967,12 @@ function sentNote(t) {
 function assessResultsTab(root) {
   const { A } = AS, a = A.assessment, qs = a.questions;
   const done = A.takers.filter((t) => ["submitted", "graded"].includes(t.status)).sort((x, y) => (y.score ?? -1) - (x.score ?? -1));
-  const graded = done.filter((t) => t.score != null);
+  // the teachers' test papers aren't counted (unless there's nothing else yet)
+  const counted = done.some((t) => !t.test) ? done.filter((t) => !t.test) : done;
+  const graded = counted.filter((t) => t.score != null);
   const avg = graded.length ? Math.round(graded.reduce((s, t) => s + t.score, 0) / graded.length) : null;
   const passed = graded.filter((t) => t.score >= a.settings.passAt).length;
-  const avgQ = qs.map((q) => { const v = done.map((t) => t.grades[q.id]?.score).filter((x) => x != null); return v.length ? Math.round(v.reduce((s, x) => s + x, 0) / v.length) : null; });
+  const avgQ = qs.map((q) => { const v = counted.map((t) => t.grades[q.id]?.score).filter((x) => x != null); return v.length ? Math.round(v.reduce((s, x) => s + x, 0) / v.length) : null; });
   const hardest = qs.map((q, i) => ({ q, i, v: avgQ[i] })).filter((x) => x.v != null && x.v < 60).sort((x, y) => x.v - y.v).slice(0, 3);
   const QI = { code: "💻", explain: "💬", mcq: "☑️" };
   // still to grade: handed in and not graded, or a question the AI couldn't grade
@@ -2974,7 +3000,7 @@ function assessResultsTab(root) {
     <p class="muted small" style="margin-top:0">Click a <b>student</b> to read their whole paper (each answer, what was right, what was wrong, the mistakes in their code), or a <b>score</b> for one question. ✎ = changed by you.</p>
     ${done.length ? `<div class="toolbar" style="margin:0 0 8px"><label class="check small" style="margin:0"><input type="checkbox" id="rs-all"> Select all</label><button class="btn small" id="rs-sendsel" disabled>Send to selected</button><button class="btn small" id="rs-reasel" disabled>Reassign selected</button></div>
     <div class="table-wrap"><table class="res-table"><thead><tr><th class="ctr res-sel" aria-label="Select"></th><th>Student</th><th>Score</th>${qs.map((q, i) => `<th class="ctr" title="${esc(q.prompt.slice(0, 200))}"><span class="qh">${QI[q.type]} Q${i + 1}</span><small>${q.points} pt</small></th>`).join("")}</tr></thead>
-      <tbody>${done.map((t) => `<tr><td class="ctr res-sel"><input type="checkbox" data-sel="${t.id}" aria-label="Select ${esc(t.name || t.discord_id)}"></td><td><div class="res-name"><button class="res-who" data-paper="${t.id}">${avatar(t.name, t.discord_id)}<span><b>${esc(t.name || t.discord_id)}</b>${t.attempt > 1 ? ` <span class="tag">attempt ${t.attempt}</span>` : ""}<small>${t.status === "submitted" ? "to grade" : "open the paper →"}</small>${sentNote(t)}</span></button>
+      <tbody>${done.map((t) => `<tr><td class="ctr res-sel"><input type="checkbox" data-sel="${t.id}" aria-label="Select ${esc(t.name || t.discord_id)}"></td><td><div class="res-name"><button class="res-who" data-paper="${t.id}">${avatar(t.name, t.discord_id)}<span><b>${esc(t.name || t.discord_id)}</b>${t.test ? ` <span class="tag">🧪 test</span>` : ""}${t.attempt > 1 ? ` <span class="tag">attempt ${t.attempt}</span>` : ""}<small>${t.status === "submitted" ? "to grade" : "open the paper →"}</small>${sentNote(t)}</span></button>
           <button class="btn small res-ai" data-gradeone="${t.id}" title="${t.status === "submitted" ? "Grade this student with AI" : "Grade this student again with AI (your changes stay)"}">✨ ${t.status === "submitted" ? "Grade" : "Regrade"}</button>
           ${t.status === "graded" && !paperPending(t) ? `<button class="btn small" data-sendone="${t.id}" title="${t.sent ? "Send their result again" : "Send their result by DM"}">${t.sent_changed ? "Send again" : t.sent ? "Resend" : "Send"}</button>` : ""}
           <button class="btn small" data-reassign="${esc(t.discord_id)}" title="A new attempt replaces their paper">Reassign</button></div></td>

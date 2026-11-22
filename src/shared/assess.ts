@@ -6,7 +6,7 @@
 // (skills, competencies, what to work on).
 import { forClass } from "./aictx.ts";
 import type { Env, GuildRow } from "./types.ts";
-import { withoutStaff } from "./staff.ts";
+import { staffIds, withoutStaff } from "./staff.ts";
 import { addPoints, aiBudgetOk, aiBudgetUse, all, now, one, run } from "./db.ts";
 import { dm, linkBtn, row } from "./discord.ts";
 import { signText } from "./integrity.ts";
@@ -183,6 +183,46 @@ export async function invite(env: Env, g: GuildRow, id: number, students: string
     }
   }
   return { invited: takers.length, sent };
+}
+
+/**
+ * 🧪 The teacher tests it: a paper of their own (staff: no Discord sign-in, never counted in the class), by DM and as a
+ * link to open now. The assessment isn't opened for the class (a draft stays a draft). Testing again gives a fresh paper.
+ */
+export async function testMe(env: Env, g: GuildRow, id: number, who: unknown, o: { send?: boolean } = {}) {
+  const a = await one<AssessRow>(env, "SELECT * FROM assessments WHERE id = ? AND guild_id = ?", id, g.id);
+  if (!a) throw new AssessError("This assessment doesn't exist anymore.");
+  const qs = questionsOf(a);
+  if (!qs.length) throw new AssessError("Add at least one question first.");
+  const staff = [...(await staffIds(env, g.id))];
+  const uid = staff.includes(String(who ?? "")) ? String(who) : staff.length === 1 ? staff[0] : "";
+  if (!uid) throw new AssessError(staff.length ? "Choose which teacher you are." : "No teacher is known for this class yet: use a ClassBot command in Discord once (with your teacher account).");
+  const t0 = now(), until = t0 + 3 * 86400;
+  const tk = await one<TakerRow>(env, "SELECT * FROM assessment_takers WHERE assessment_id = ? AND discord_id = ?", id, uid);
+  let takerId: number;
+  if (tk) {
+    // a fresh paper (the earlier link stops: the attempt is in its signature)
+    if (tk.status === "graded") await clearResults(env, a, tk);
+    await run(env, `UPDATE assessment_takers SET status = 'invited', attempt = COALESCE(attempt, 1) + 1, seed = ?, sid = NULL, answers = NULL, pos = 0, closed = NULL, started_at = NULL, deadline = NULL,
+      submitted_at = NULL, locked_at = NULL, lock_reason = NULL, resume_ok = 0, unlocks = 0, grades = NULL, score = NULL, summary = NULL, sent_at = NULL, sent_hash = NULL, extra_min = NULL,
+      invited_at = ?, open_until = ?, events = ? WHERE id = ?`, Math.floor(Math.random() * 2 ** 31), t0, until, JSON.stringify([[t0, "test"]]), tk.id);
+    await forgetIdent(env, "quiz", tk.id);
+    takerId = tk.id;
+  } else {
+    const r = await run(env, "INSERT INTO assessment_takers (assessment_id, guild_id, discord_id, seed, invited_at, open_until) VALUES (?, ?, ?, ?, ?, ?)", id, g.id, uid, Math.floor(Math.random() * 2 ** 31), t0, until);
+    takerId = Number(r.meta.last_row_id);
+  }
+  const url = quizUrl(env, await takerToken(env, takerId, until + 86400));
+  let sent = false;
+  if (o.send !== false) {
+    const st = settingsOf(a);
+    sent = await dm(env, uid, {
+      embeds: [{ title: `🧪 ${t(g.lang, "assess.dm_title", { title: a.title })}`, color: 0x2563eb,
+        description: t(g.lang, "assess.dm_body", { n: qs.length, time: st.minutes ? t(g.lang, "assess.dm_time", { m: st.minutes }) : "", until: `<t:${until}:F>` }) }],
+      components: [row(linkBtn(t(g.lang, "assess.dm_btn"), url, "📝"))],
+    }).then(Boolean).catch(() => false);
+  }
+  return { url, sent, discord_id: uid };
 }
 
 /** The students' links (to copy when a DM didn't arrive). */
@@ -797,6 +837,7 @@ const LEVEL_DIFF = ["easy", "easy", "medium", "hard"];
 export async function applyResults(env: Env, a: AssessRow, takerId: number) {
   const tk = await one<TakerRow>(env, "SELECT * FROM assessment_takers WHERE id = ?", takerId);
   if (!tk || tk.status !== "graded") return;
+  if ((await staffIds(env, a.guild_id)).has(tk.discord_id)) return;   // a teacher's test paper: nothing goes to a record
   const qs = questionsOf(a), st = settingsOf(a);
   const grades = parse<Record<string, Grade>>(tk.grades, {});
   const t0 = now(), src = `assess:${a.id}`;

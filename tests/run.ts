@@ -5068,6 +5068,35 @@ section("assessments: the solution after each answer (reading time before « Nex
   check(late.data.assessment.settings.reveal === 45 && late.data.assessment.settings.nav === "forward", "once a student started: the solution mode stays as it was");
 }
 
+section("assessments: 🧪 « Test it myself » (the teacher's own paper: the class isn't invited, never counted)");
+{
+  const prof = q1("SELECT teacher_id FROM guilds WHERE id = ?", G).teacher_id || U.prof.id;
+  run1("UPDATE guilds SET teacher_id = ? WHERE id = ?", prof, G);
+  const qs = [{ type: "mcq", prompt: "Valeur de position par défaut ?", choices: ["relative", "static"], answer: [1], points: 1 }];
+  const mk = await api("POST", "/api/assessments", { g: G, title: "Test prof", questions: qs, settings: { minutes: 0 } });
+  const aid = mk.data.assessment.id;
+  check(mk.data.staff.some((x: any) => x.discord_id === prof && x.teacher), "the page knows the teachers");
+  const t1 = await api("POST", `/api/assessments/${aid}/test`, { g: G, who: prof, send: false });
+  check(t1.status === 200 && t1.data.url.includes("/quiz/") && t1.data.assessment.status === "draft" && t1.data.takers.length === 1 && t1.data.takers[0].test === true,
+    "assigned to the teacher only: a link, the assessment stays a draft, the paper is marked test");
+  const tok = t1.data.url.split("/quiz/")[1];
+  const quiz = async (t: string, action: string, body: any) => { const ctx = makeCtx(); const r = await bot.fetch(new Request(`https://bot.example.workers.dev/quiz/${t}/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), env, ctx); await ctx.flush(); return { status: r.status, d: await r.json() as any }; };
+  const sid = "sessionTESTMETESTME0001";
+  const st = (await quiz(tok, "start", { sid })).d;
+  check(st.status === "active" && st.paper.length === 1, "the teacher's paper opens without the Discord sign-in");
+  await quiz(tok, "answer", { sid, qid: st.paper[0].id, answer: [1], pos: 0 });
+  await quiz(tok, "submit", { sid });
+  const tk = q1("SELECT * FROM assessment_takers WHERE assessment_id = ? AND discord_id = ?", aid, prof);
+  check(tk.status === "graded" && tk.score === 100, "handed in and graded like a student's");
+  check(!q1("SELECT COUNT(*) AS n FROM skill_evidence WHERE discord_id = ? AND source = ?", prof, `assess:${aid}`).n && !q1("SELECT COUNT(*) AS n FROM competency_results WHERE discord_id = ? AND source = 'assessment' AND ref = ?", prof, aid).n, "nothing goes to a record");
+  const t2 = await api("POST", `/api/assessments/${aid}/test`, { g: G, who: prof, send: false });
+  const tk2 = q1("SELECT * FROM assessment_takers WHERE assessment_id = ? AND discord_id = ?", aid, prof);
+  check(tk2.status === "invited" && tk2.answers == null && t2.data.takers.length === 1, "testing again: a fresh paper");
+  check((await quiz(tok, "start", { sid: "sessionTESTMETESTME0002" })).status === 404, "…the earlier link stops");
+  const bad = await api("POST", `/api/assessments/${aid}/test`, { g: G, who: U.bob.id, send: false });
+  check(bad.status === 400 || bad.data.discord_id !== U.bob.id, "…a student's id: refused or the teacher's own paper");
+}
+
 section("assessments, no going back: a question passed without an answer comes back after a stop; « finish the missing » after sending");
 {
   const qs = [1, 2, 3, 4].map((i) => ({ type: "explain", prompt: `Retour ${i}`, expected: "x", points: 1 }));
