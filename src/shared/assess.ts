@@ -38,6 +38,7 @@ export interface Settings { minutes: number; lang: "fr" | "en"; codeLang: string
   oneDevice: boolean;      // the browser that signed in with Discord is the paper's device: another one stops the session
   netAlerts: boolean;      // the teacher sees papers opened outside the class's network, or from several networks
   concepts: string[];      // its scope in the Fiche niveaux: the capacities it covers (5 questions each at least)
+  reveal: number;          // seconds: once a question is answered, its solution shows that long before « Next » (0: never; forces « no going back »)
 }
 export interface AssessRow { id: number; guild_id: string; title: string; brief_id: number | null; status: string; settings: string | null; questions: string; created_at: number; opened_at: number | null; closes_at: number | null }
 export interface Grade { verdict: "correct" | "partial" | "wrong" | "empty"; score: number; comment: string; teacher?: boolean; right?: string; wrong?: string;
@@ -107,6 +108,8 @@ export function cleanSettings(s: any): Settings {
     noPaste: s?.noPaste !== false, lockScreen: s?.lockScreen !== false, shuffle: s?.shuffle !== false, nav: s?.nav === "forward" ? "forward" : "free",
     oneDevice: s?.oneDevice !== false, netAlerts: s?.netAlerts !== false,
     concepts: [...new Set((Array.isArray(s?.concepts) ? s.concepts : []).map(normConcept).filter(Boolean))].slice(0, 60) as string[],
+    // the solution after each answer: they can't go back once they've seen it
+    ...(Number(s?.reveal) > 0 ? { reveal: Math.max(10, Math.min(180, Math.round(Number(s.reveal)))), nav: "forward" as const } : { reveal: 0 }),
   };
 }
 const parse = <T>(s: string | null | undefined, d: T): T => { try { return s ? (JSON.parse(s) as T) : d; } catch { return d; } };
@@ -374,7 +377,7 @@ export function closedOf(tk: Pick<TakerRow, "closed" | "pos" | "seed" | "answers
   return paperFor(qs, tk.seed, st.shuffle).filter((p: any, i: number) => i < (tk.pos || 0) && !notAttempted(qs.find((q) => q.id === p.id)!, ans[p.id])).map((p: any) => String(p.id));
 }
 
-export interface SessionView { closed?: string[]; lang?: string; rules?: { noPaste: boolean; lockScreen: boolean; nav: "free" | "forward" }; status: string; title: string; n: number; minutes: number; deadline: number | null; now: number; pos: number; answers: Record<string, unknown>; paper?: any[]; reason?: string | null; name?: string | null }
+export interface SessionView { closed?: string[]; lang?: string; rules?: { noPaste: boolean; lockScreen: boolean; nav: "free" | "forward"; reveal: number }; status: string; title: string; n: number; minutes: number; deadline: number | null; now: number; pos: number; answers: Record<string, unknown>; paper?: any[]; reason?: string | null; name?: string | null }
 async function loadTaker(env: Env, takerId: number) {
   const tk = await one<TakerRow>(env, "SELECT * FROM assessment_takers WHERE id = ?", takerId);
   if (!tk) return null;
@@ -404,7 +407,7 @@ export async function sessionInfo(env: Env, takerId: number): Promise<SessionVie
   const { tk, a } = x;
   const p = await one<{ name: string | null }>(env, "SELECT name FROM players WHERE guild_id = ? AND discord_id = ?", tk.guild_id, tk.discord_id);
   const st = settingsOf(a);
-  return { lang: st.lang, rules: { noPaste: st.noPaste, lockScreen: st.lockScreen, nav: st.nav }, status: closedFor(a, tk) && ["invited", "active", "locked"].includes(tk.status) ? "closed" : tk.status, title: a.title, n: questionsOf(a).length, minutes: st.minutes,
+  return { lang: st.lang, rules: { noPaste: st.noPaste, lockScreen: st.lockScreen, nav: st.nav, reveal: st.reveal }, status: closedFor(a, tk) && ["invited", "active", "locked"].includes(tk.status) ? "closed" : tk.status, title: a.title, n: questionsOf(a).length, minutes: st.minutes,
     deadline: tk.deadline, now: now(), pos: tk.pos, answers: {}, reason: tk.lock_reason, name: p?.name ?? null };
 }
 
@@ -418,7 +421,7 @@ export async function startSession(env: Env, takerId: number, sid: string): Prom
   if (!x) throw new AssessError("unknown");
   const { tk, a } = x;
   const st = settingsOf(a), qs = questionsOf(a), t0 = now();
-  const view = (status: string, extra: Partial<SessionView> = {}): SessionView => ({ status, rules: { noPaste: st.noPaste, lockScreen: st.lockScreen, nav: st.nav }, title: a.title, n: qs.length, minutes: st.minutes, deadline: tk.deadline, now: t0, pos: tk.pos, answers: {}, reason: tk.lock_reason, ...extra });
+  const view = (status: string, extra: Partial<SessionView> = {}): SessionView => ({ status, rules: { noPaste: st.noPaste, lockScreen: st.lockScreen, nav: st.nav, reveal: st.reveal }, title: a.title, n: qs.length, minutes: st.minutes, deadline: tk.deadline, now: t0, pos: tk.pos, answers: {}, reason: tk.lock_reason, ...extra });
   if (["submitted", "graded"].includes(tk.status)) return view(tk.status);
   if (closedFor(a, tk, t0)) return view("closed");
   if (tk.status === "invited") {
@@ -447,8 +450,8 @@ async function activeTaker(env: Env, takerId: number, sid: string) {
   return x;
 }
 
-/** Save one answer (autosave as they type, and when they move on). */
-export async function saveAnswer(env: Env, takerId: number, sid: string, qid: string, answer: unknown, pos: number, close = false) {
+/** Save one answer (autosave as they type, and when they move on). With « reveal », moving on gives back the solution to read. */
+export async function saveAnswer(env: Env, takerId: number, sid: string, qid: string, answer: unknown, pos: number, close = false): Promise<{ reveal?: { text: string; secs: number } }> {
   const { tk, a } = await activeTaker(env, takerId, sid);
   const qs = questionsOf(a), st = settingsOf(a);
   const q = qs.find((x) => x.id === qid);
@@ -461,10 +464,14 @@ export async function saveAnswer(env: Env, takerId: number, sid: string, qid: st
   const answers = parse<Record<string, unknown>>(tk.answers, {});
   answers[qid] = q.type === "mcq" ? (Array.isArray(answer) ? answer : [answer]).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < 6).slice(0, 6) : str(answer, 8000);
   // moving on from it (« no going back »): it closes only if they answered it; passed empty, it stays open for later
-  const shut = close && st.nav === "forward" && !notAttempted(q, answers[qid]);
+  // (with « reveal » it closes anyway: they've seen the solution)
+  const shut = close && st.nav === "forward" && (st.reveal > 0 || !notAttempted(q, answers[qid]));
   const list = shut ? [...closed, qid] : closed;
   await run(env, "UPDATE assessment_takers SET answers = ?, pos = ?, closed = ? WHERE id = ? AND sid = ?", JSON.stringify(answers), newPos,
     tk.closed != null || shut ? JSON.stringify(list) : null, tk.id, sid);
+  if (!shut || !st.reveal) return {};
+  const text = q.type === "mcq" ? q.answer!.map((k) => q.choices![k]).join("\n") : q.expected || "";
+  return { reveal: { text, secs: st.reveal } };
 }
 
 /**
@@ -1254,10 +1261,12 @@ export async function saveOptions(env: Env, g: GuildRow, id: number, b: any) {
   if (!a) throw new AssessError("This assessment doesn't exist anymore.");
   const cur = settingsOf(a);
   const started = await one<{ n: number }>(env, "SELECT COUNT(*) AS n FROM assessment_takers WHERE assessment_id = ? AND status != 'invited'", id);
-  const next = cleanSettings({ ...cur, ...pick(b, ["noPaste", "lockScreen", "shuffle", "nav", "oneDevice", "netAlerts"]) });
+  const next = cleanSettings({ ...cur, ...pick(b, ["noPaste", "lockScreen", "shuffle", "nav", "oneDevice", "netAlerts", "reveal"]) });
   // once a student has started: the order of the questions can't change (their paper would change under them), and
   // going back can be opened (they move freely from their next question) but not closed again
-  if ((started?.n ?? 0) > 0) { next.shuffle = cur.shuffle; if (cur.nav === "free") next.nav = "free"; }
+  // (the solution after each answer doesn't change either: with it they can't go back to what they've seen, without it
+  // they could have gone back)
+  if ((started?.n ?? 0) > 0) { next.shuffle = cur.shuffle; if (cur.nav === "free") next.nav = "free"; next.reveal = cur.reveal; if (cur.reveal) next.nav = "forward"; }
   await run(env, "UPDATE assessments SET settings = ? WHERE id = ?", JSON.stringify(next), id);
   return next;
 }

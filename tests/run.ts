@@ -5038,6 +5038,36 @@ section("assessments: options before inviting (copy-paste, full screen, shuffle,
   check(re.status === "locked" && back2.status === "active" && back2.rules.nav === "free" && back2.paper.length === 3, "after a reload: stopped until let back in, then the page moves freely between the questions");
 }
 
+section("assessments: the solution after each answer (reading time before « Next »)");
+{
+  const qs = [
+    { type: "explain", prompt: "C'est quoi le DOM ?", expected: "La page HTML transformée en arbre d'objets.", points: 2 },
+    { type: "mcq", prompt: "Valeur de position par défaut ?", choices: ["relative", "static"], answer: [1], points: 1 },
+    { type: "explain", prompt: "C'est quoi JSON ?", expected: "Un format texte pour échanger des données.", points: 2 },
+  ];
+  const mk = await api("POST", "/api/assessments", { g: G, title: "Solution", questions: qs, settings: { minutes: 0, reveal: 45, nav: "free" } });
+  const aid = mk.data.assessment.id;
+  check(mk.data.assessment.settings.reveal === 45 && mk.data.assessment.settings.nav === "forward", "the solution after each answer turns on « no going back »");
+  const op = await api("POST", `/api/assessments/${aid}/options`, { g: G, shuffle: false, reveal: 5 });
+  check(op.data.assessment.settings.reveal === 10 && op.data.assessment.settings.shuffle === false, "the reading time: 10 s at least");
+  await api("POST", `/api/assessments/${aid}/options`, { g: G, reveal: 45 });
+  await api("POST", `/api/assessments/${aid}/invite`, { g: G, students: [U.carol.id], send: false });
+  const tok = (await api("GET", `/api/assessments/${aid}/links?g=${G}`)).data.links[U.carol.id].split("/quiz/")[1];
+  const quiz = async (action: string, body: any) => { const ctx = makeCtx(); const r = await bot.fetch(new Request(`https://bot.example.workers.dev/quiz/${tok}/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), env, ctx); await ctx.flush(); return { status: r.status, d: await r.json() as any }; };
+  const sid = "sessionREVEALREVEAL0001";
+  const st = (await quiz("start", { sid })).d;
+  check(st.rules.reveal === 45 && st.rules.nav === "forward", "the page gets the reading time");
+  const typing = await quiz("answer", { sid, qid: st.paper[0].id, answer: "un arbre", pos: 0 });
+  check(typing.status === 200 && !typing.d.reveal, "the autosave while typing: no solution");
+  const v1 = await quiz("answer", { sid, qid: st.paper[0].id, answer: "un arbre", pos: 1, close: true });
+  check(v1.d.reveal?.text === "La page HTML transformée en arbre d'objets." && v1.d.reveal?.secs === 45, "validated: the expected answer comes back, with the reading time");
+  const v2 = await quiz("answer", { sid, qid: st.paper[1].id, answer: [], pos: 2, close: true });
+  check(v2.d.reveal?.text === "static", "a QCM passed empty: the right choice shows…");
+  check((await quiz("answer", { sid, qid: st.paper[1].id, answer: [1], pos: 2 })).d.error === "passed", "…and it's closed: no answering it after seeing the solution");
+  const late = await api("POST", `/api/assessments/${aid}/options`, { g: G, nav: "free", reveal: 0 });
+  check(late.data.assessment.settings.reveal === 45 && late.data.assessment.settings.nav === "forward", "once a student started: the solution mode stays as it was");
+}
+
 section("assessments, no going back: a question passed without an answer comes back after a stop; « finish the missing » after sending");
 {
   const qs = [1, 2, 3, 4].map((i) => ({ type: "explain", prompt: `Retour ${i}`, expected: "x", points: 1 }));

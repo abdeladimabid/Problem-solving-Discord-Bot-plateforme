@@ -43,7 +43,7 @@ export async function handleQuiz(request: Request, env: Env, ctx: Ctx, token: st
       return json({ texts: await translateTexts(env, b.texts.map(String), to) });
     }
     if (action === "start") { await noteIp(env, "quiz", takerId, request).catch(() => null); return json(await startSession(env, takerId, String(b.sid ?? ""))); }
-    if (action === "answer") { await saveAnswer(env, takerId, String(b.sid ?? ""), String(b.qid ?? ""), b.answer, Number(b.pos) || 0, b.close === true); return json({ ok: true }); }
+    if (action === "answer") return json({ ok: true, ...(await saveAnswer(env, takerId, String(b.sid ?? ""), String(b.qid ?? ""), b.answer, Number(b.pos) || 0, b.close === true)) });
     if (action === "event") { await leaveEvent(env, takerId, String(b.sid ?? ""), String(b.what ?? "")); return json({ ok: true }); }
     if (action === "submit") { await submit(env, takerId, String(b.sid ?? ""), ctx); return json({ ok: true }); }
   } catch (e) {
@@ -72,6 +72,7 @@ h1{font-size:26px;margin:0 0 6px;letter-spacing:-.01em}h2{font-size:19px;margin:
 .timer{font-variant-numeric:tabular-nums;font-weight:700;padding:6px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line)}.timer.low{color:var(--bad);border-color:var(--bad)}
 .qhead{display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin-bottom:10px}.tag{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--blue);background:var(--blue50);padding:3px 9px;border-radius:99px}
 .prompt{white-space:pre-wrap;font-size:17px;margin:0 0 14px}
+.rv-lbl{font-weight:650;font-size:14px;color:var(--soft)}.rv{white-space:pre-wrap;border-radius:12px;padding:12px 14px;margin:6px 0 16px;background:var(--blue50)}.rv.sol{background:#05966914;border:1px solid #05966955}
 pre{background:var(--code);color:#e2e8f0;border-radius:12px;padding:14px;overflow:auto;font:14px/1.5 "JetBrains Mono",ui-monospace,Menlo,monospace;margin:0 0 14px}
 textarea{width:100%;min-height:240px;border:1px solid var(--line);border-radius:12px;padding:14px;font:15px/1.5 "JetBrains Mono",ui-monospace,Menlo,monospace;background:var(--card);color:var(--ink);resize:vertical;tab-size:2}
 textarea.prose{font:16px/1.6 Inter,system-ui,sans-serif;min-height:180px}
@@ -117,6 +118,7 @@ textarea:focus{outline:2px solid var(--blue);outline-offset:1px}
       done: "Copie rendue ✅", donesub: "Ton formateur te transmettra les résultats.", closed: "L'évaluation est fermée.", nofs: "Ouvre ce lien sur un ordinateur : l'évaluation se fait en plein écran.",
       timeup: "Temps écoulé : ta copie est rendue.", paste: "Le copier-coller est désactivé pendant l'évaluation.", hello: "Bonjour",
       r5: "Une question à la fois : quand tu passes à la suivante, tu ne peux plus revenir en arrière.", startnofs: "Commencer", contnofs: "Continuer",
+      r6: "Après chaque réponse, la solution s'affiche : prends le temps de la lire avant de passer à la suite.", sol: "La solution", readfor: "Lis la solution : tu pourras continuer dans {s} s", nextq: "Question suivante →",
       pass: "Passer →", validate: "Valider et continuer →", nogoback: "Une fois passée, tu ne pourras plus revenir sur cette question.", passed: "Cette question est déjà passée.",
       mine: "Ta réponse", noans: "Pas de réponse.", fb: "Correction", right: "bonne réponse", picked: "ton choix", search: "Chercher", toreview: "À revoir",
       toreviewsub: "Les notions des questions que tu as manquées : cherche-les pour comprendre ce qui t'a manqué.", marks: "Les erreurs dans ton code", line: "ligne",
@@ -133,6 +135,7 @@ textarea:focus{outline:2px solid var(--blue);outline-offset:1px}
       done: "Paper handed in ✅", donesub: "Your teacher will send you the results.", closed: "This assessment is closed.", nofs: "Open this link on a computer: the assessment runs in full screen.",
       timeup: "Time is up: your paper is handed in.", paste: "Copy-paste is disabled during the assessment.", hello: "Hello",
       r5: "One question at a time: once you move on to the next one, you can't go back.", startnofs: "Start", contnofs: "Continue",
+      r6: "After each answer, the solution shows: take the time to read it before moving on.", sol: "The solution", readfor: "Read the solution: you can go on in {s} s", nextq: "Next question →",
       pass: "Skip →", validate: "Answer and continue →", nogoback: "Once you move on, you can't come back to this question.", passed: "This question is already passed.",
       mine: "Your answer", noans: "No answer.", fb: "Correction", right: "right answer", picked: "your choice", search: "Search", toreview: "To review",
       toreviewsub: "The notions of the questions you missed: look them up to understand what was missing.", marks: "The mistakes in your code", line: "line",
@@ -160,7 +163,7 @@ textarea:focus{outline:2px solid var(--blue);outline-offset:1px}
   function intro(info) {
     const resume = info.status === "active" || info.status === "locked";
     if (info.rules) R = info.rules;
-    const rules = [R.lockScreen ? "🖥️ <span>" + tr("r1") + "</span>" : "", R.lockScreen ? "🔒 <span>" + tr("r2") + "</span>" : "", R.nav === "forward" ? "➡️ <span>" + tr("r5") + "</span>" : "",
+    const rules = [R.lockScreen ? "🖥️ <span>" + tr("r1") + "</span>" : "", R.lockScreen ? "🔒 <span>" + tr("r2") + "</span>" : "", R.nav === "forward" ? "➡️ <span>" + tr("r5") + "</span>" : "", R.reveal ? "💡 <span>" + tr("r6") + "</span>" : "",
       "💾 <span>" + tr("r3") + "</span>", R.noPaste ? "✋ <span>" + tr("r4") + "</span>" : ""].filter(Boolean);
     screen('<div class="big-ico">📝</div><h1>' + esc(info.title) + '</h1><p class="muted">' + (info.name ? tr("hello") + " " + esc(info.name) + " · " : "") + info.n + " " + tr("q") + " · " + (info.minutes ? info.minutes + " " + tr("min") : tr("nolimit")) + '</p>'
       + '<ul class="rules" style="text-align:left">' + rules.map((x) => "<li>" + x + "</li>").join("") + "</ul>"
@@ -274,7 +277,8 @@ textarea:focus{outline:2px solid var(--blue);outline-offset:1px}
     }
     const nx = limited() ? nextOpen(cur) : (cur < paper.length - 1 ? cur + 1 : -1), pvI = limited() ? prevOpen(cur) : cur - 1;
     body += '<div class="nav">' + (fwd ? '<span></span>' : '<button class="btn ghost" id="prev"' + (pvI < 0 ? " disabled" : "") + ">" + tr("prev") + "</button>") + '<span class="saved" id="saved"></span>'
-      + (nx >= 0 ? '<button class="btn" id="next">' + (fwd ? (answered(q) ? tr("validate") : tr("pass")) : tr("next")) + "</button>" : '<button class="btn" id="fin">' + tr("finish") + "</button>") + "</div>"
+      + (nx >= 0 ? '<button class="btn" id="next">' + (fwd ? (answered(q) ? tr("validate") : tr("pass")) : tr("next")) + "</button>"
+        : R.reveal && fwd && isOpen(cur) ? '<button class="btn" id="vfin">' + tr("validate") + "</button>" : '<button class="btn" id="fin">' + tr("finish") + "</button>") + "</div>"
       + (fwd && nx >= 0 ? '<p class="muted small" style="margin:10px 0 0;text-align:right">' + tr("nogoback") + "</p>" : "") + "</div></div>";
     app.innerHTML = head + body;
     app.querySelectorAll("[data-tr]").forEach((b) => (b.onclick = () => { trTo = trTo === b.dataset.tr ? "" : b.dataset.tr; app.querySelectorAll("[data-tr]").forEach((x) => x.classList.toggle("on", x.dataset.tr === trTo)); translateQ(q); }));
@@ -283,6 +287,7 @@ textarea:focus{outline:2px solid var(--blue);outline-offset:1px}
     const pv = document.getElementById("prev"); if (pv) pv.onclick = () => go(pvI);
     const nb = document.getElementById("next"); if (nb) nb.onclick = () => go(nx);
     const fin = document.getElementById("fin"); if (fin) fin.onclick = () => confirmFinish();
+    const vfin = document.getElementById("vfin"); if (vfin) vfin.onclick = () => go(-1);
     const ta = document.getElementById("ans");
     if (ta) {
       ta.focus();
@@ -342,17 +347,38 @@ textarea:focus{outline:2px solid var(--blue);outline-offset:1px}
     if (R.nav === "forward") {
       // only forward, to the next open question; saved at once: answered, it closes (the server refuses going back);
       // passed without an answer, it stays open (they find it again if they come back after a stop)
-      if (i !== nextOpen(cur)) return;
-      cur = i;
-      await post("/answer", { qid: q.id, answer: answers[q.id] != null ? answers[q.id] : (q.type === "mcq" ? [] : ""), pos: cur, close: true }).catch(() => null);
-      if (answered(q)) closed.add(q.id);
-      draw();
+      // (the last question, with the solution after each answer: i = -1, validated before finishing)
+      if (i !== nextOpen(cur) || (i < 0 && !R.reveal)) return;
+      moving = true; clearTimeout(saveT);   // (this save is the last one: no autosave after it)
+      const r = await post("/answer", { qid: q.id, answer: answers[q.id] != null ? answers[q.id] : (q.type === "mcq" ? [] : ""), pos: i < 0 ? cur : i, close: true }).catch(() => null);
+      moving = false;
+      if (answered(q) || (r && r.reveal)) closed.add(q.id);
+      const then = () => { if (i < 0) { draw(); confirmFinish(); } else { cur = i; draw(); } };
+      if (r && r.reveal) return reveal(q, r.reveal, i < 0, then);
+      then();
       return;
     }
     if (!isOpen(i) && closed.size) return;
     if (q && q.type !== "mcq" && answers[q.id] != null) await saveNow(q);
     cur = Math.max(0, Math.min(paper.length - 1, i));
     draw();
+  }
+  // the solution of the question they just answered: « Next » only once the reading time is over
+  function reveal(q, rv, last, then) {
+    const a = answers[q.id];
+    const mine = !answered(q) ? '<i class="muted">' + tr("noans") + "</i>" : esc(q.type === "mcq" ? q.choices.filter((c) => a.includes(c.k)).map((c) => c.text).join("\\n") : a);
+    app.innerHTML = '<div class="wrap"><div class="top">' + (S.deadline ? '<span class="timer" id="timer">…</span>' : "") + "</div>"
+      + '<div class="card"><div class="qhead"><span class="tag">💡 ' + tr("sol") + '</span><span class="muted small">' + (paper.indexOf(q) + 1) + " / " + paper.length + "</span></div>"
+      + '<p class="prompt" translate="no">' + esc(q.prompt) + "</p>"
+      + '<div class="rv-lbl">' + tr("mine") + '</div><div class="rv">' + mine + "</div>"
+      + '<div class="rv-lbl">' + tr("sol") + '</div><div class="rv sol">' + esc(rv.text) + "</div>"
+      + '<div class="nav"><span class="saved" id="rvt"></span><button class="btn" id="rvnext" disabled>' + (last ? tr("finish") : tr("nextq")) + "</button></div></div></div>";
+    const b = document.getElementById("rvnext"), t = document.getElementById("rvt");
+    let left = rv.secs;
+    const step = () => { if (left > 0) { t.textContent = tr("readfor").replace("{s}", left); left--; } else { clearInterval(iv); t.textContent = ""; b.disabled = false; b.focus(); } };
+    const iv = setInterval(step, 1000); step();
+    b.onclick = () => { if (b.disabled) return; clearInterval(iv); then(); };
+    tick();
   }
   function confirmFinish() {
     const n = paper.filter(answered).length;

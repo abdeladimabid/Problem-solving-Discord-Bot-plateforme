@@ -2766,9 +2766,9 @@ function readQuestions() {
 }
 
 // The assessment's anti-cheat options, in words (shown before inviting, and on the assessment page)
-const optsOf = (st = {}) => ({ lockScreen: st.lockScreen !== false, noPaste: st.noPaste !== false, shuffle: st.shuffle !== false, nav: st.nav === "forward" ? "forward" : "free", oneDevice: st.oneDevice !== false, netAlerts: st.netAlerts !== false });
+const optsOf = (st = {}) => ({ lockScreen: st.lockScreen !== false, noPaste: st.noPaste !== false, shuffle: st.shuffle !== false, nav: st.nav === "forward" ? "forward" : "free", oneDevice: st.oneDevice !== false, netAlerts: st.netAlerts !== false, reveal: Number(st.reveal) || 0 });
 const optsChips = (st) => { const o = optsOf(st);
-  return [o.lockScreen ? "🔒 Full screen lock" : "🔓 No full screen lock", o.noPaste ? "✋ Copy-paste blocked" : "📋 Copy-paste allowed", o.shuffle ? "🔀 Shuffled" : "➡️ Same order for all", o.nav === "forward" ? "⏭️ No going back" : "↩️ Can go back", "🔐 Discord sign-in", o.oneDevice ? "📱 One device" : "📱 Any device", o.netAlerts ? "📶 Network alerts" : "📶 No network alerts"]
+  return [o.lockScreen ? "🔒 Full screen lock" : "🔓 No full screen lock", o.noPaste ? "✋ Copy-paste blocked" : "📋 Copy-paste allowed", o.shuffle ? "🔀 Shuffled" : "➡️ Same order for all", o.nav === "forward" ? "⏭️ No going back" : "↩️ Can go back", "🔐 Discord sign-in", o.oneDevice ? "📱 One device" : "📱 Any device", o.netAlerts ? "📶 Network alerts" : "📶 No network alerts", ...(o.reveal ? [`💡 Solution after each answer (${o.reveal} s)`] : [])]
     .map((x) => `<span class="tag">${x}</span>`).join(" "); };
 /** Step 1: the anti-cheat options (always asked before the first invitation; "Change" later while nobody started). */
 function assessOptionsDialog(next = null) {
@@ -2783,10 +2783,12 @@ function assessOptionsDialog(next = null) {
       ${opt("op-back", o.nav === "forward", "Disable going back", "One question at a time: once a question is passed they can't come back to it. Untick to let them go back and change their answers (even once they've started: from their next question).", started && o.nav !== "forward")}
       ${opt("op-od", o.oneDevice, "One device per paper", "The browser that signed in with Discord is the paper's device. Signing in on another computer or phone while working stops their session until you let them back in.")}
       ${opt("op-net", o.netAlerts, "Network alerts", "The Live tab flags a paper opened outside the class's network (where most of the class is), or from several networks. Nothing is blocked.")}
+      <label class="iv-opt ${started ? "locked" : ""}"><input type="checkbox" id="op-rv" ${o.reveal ? "checked" : ""} ${started ? "disabled" : ""}><span><b>Show the solution after each answer</b><small>Once a question is answered, its solution (the expected answer) shows for
+        <select id="op-rvs" ${started ? "disabled" : ""}>${[30, 45, 60, 90].map((n) => `<option value="${n}" ${(o.reveal || 45) === n ? "selected" : ""}>${n} s</option>`).join("")}</select> of reading before they can go on. Turns on « Disable going back ».</small></span></label>
       <p class="muted small" style="margin:6px 0 0">🔐 <b>Sign in with Discord</b> is always required: the link only opens for the Discord account it was sent to.</p>
       ${started ? `<p class="muted small" style="margin:6px 0 0">Students have started: the order can't change anymore. Going back can still be opened (not closed).</p>` : ""}</div>`,
     [{ label: next ? "Next: choose the students →" : "Save", primary: true, action: async (d) => {
-      AS.A = await api(`/assessments/${a.id}/options`, { method: "POST", body: { lockScreen: $("#op-fs", d).checked, noPaste: $("#op-paste", d).checked, shuffle: $("#op-shuf", d).checked, nav: $("#op-back", d).checked ? "forward" : "free", oneDevice: $("#op-od", d).checked, netAlerts: $("#op-net", d).checked } });
+      AS.A = await api(`/assessments/${a.id}/options`, { method: "POST", body: { lockScreen: $("#op-fs", d).checked, noPaste: $("#op-paste", d).checked, shuffle: $("#op-shuf", d).checked, nav: $("#op-back", d).checked || $("#op-rv", d).checked ? "forward" : "free", oneDevice: $("#op-od", d).checked, netAlerts: $("#op-net", d).checked, reveal: $("#op-rv", d).checked ? Number($("#op-rvs", d).value) : 0 } });
       AS.optsAsked = a.id;
       if (next) next(); else { d.close(); toast("Options saved"); renderAssessment(); }
     } }]);
