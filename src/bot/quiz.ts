@@ -5,6 +5,7 @@
 //   POST /quiz/<t>/answer   autosave one answer
 //   POST /quiz/<t>/event    the student left full screen / the tab: the session stops
 //   GET  /quiz/<t>/state    is the session stopped? did the teacher let them back in?
+//   POST /quiz/<t>/grade    the question just validated, graded at once (« the solution after each answer »)
 //   POST /quiz/<t>/submit   hand in
 //   GET  /quiz/<t>/results  their correction, once the teacher sent the results
 import type { Ctx, Env } from "../shared/types.ts";
@@ -12,7 +13,7 @@ import { forClass } from "../shared/aictx.ts";
 import { TR_LANGS, translateTexts } from "../shared/webtranslate.ts";
 import { identOk, noteIp, signInUrl, staffPaper } from "../shared/identity.ts";
 import type { TrLang } from "../shared/webtranslate.ts";
-import { AssessError, leaveEvent, lockState, readTakerToken, resultsView, saveAnswer, sessionInfo, startSession, submit } from "../shared/assess.ts";
+import { AssessError, gradeNow, leaveEvent, lockState, readTakerToken, resultsView, saveAnswer, sessionInfo, startSession, submit } from "../shared/assess.ts";
 
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 
@@ -44,6 +45,7 @@ export async function handleQuiz(request: Request, env: Env, ctx: Ctx, token: st
     }
     if (action === "start") { await noteIp(env, "quiz", takerId, request).catch(() => null); return json(await startSession(env, takerId, String(b.sid ?? ""))); }
     if (action === "answer") return json({ ok: true, ...(await saveAnswer(env, takerId, String(b.sid ?? ""), String(b.qid ?? ""), b.answer, Number(b.pos) || 0, b.close === true)) });
+    if (action === "grade") return json(await gradeNow(env, takerId, String(b.sid ?? ""), String(b.qid ?? "")));
     if (action === "event") { await leaveEvent(env, takerId, String(b.sid ?? ""), String(b.what ?? "")); return json({ ok: true }); }
     if (action === "submit") { await submit(env, takerId, String(b.sid ?? ""), ctx); return json({ ok: true }); }
   } catch (e) {
@@ -73,6 +75,7 @@ h1{font-size:26px;margin:0 0 6px;letter-spacing:-.01em}h2{font-size:19px;margin:
 .qhead{display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin-bottom:10px}.tag{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--blue);background:var(--blue50);padding:3px 9px;border-radius:99px}
 .prompt{white-space:pre-wrap;font-size:17px;margin:0 0 14px}
 .rv-lbl{font-weight:650;font-size:14px;color:var(--soft)}.rv{white-space:pre-wrap;border-radius:12px;padding:12px 14px;margin:6px 0 16px;background:var(--blue50)}.rv.sol{background:#05966914;border:1px solid #05966955}
+.rvg{display:flex;gap:12px;align-items:flex-start;border-radius:12px;padding:12px 14px;margin:0 0 16px;border:1px solid var(--line)}.rvg b.sc{font-size:20px;white-space:nowrap}.rvg.correct b.sc{color:var(--good)}.rvg.partial b.sc{color:var(--warn)}.rvg.wrong b.sc,.rvg.empty b.sc{color:var(--bad)}
 pre{background:var(--code);color:#e2e8f0;border-radius:12px;padding:14px;overflow:auto;font:14px/1.5 "JetBrains Mono",ui-monospace,Menlo,monospace;margin:0 0 14px}
 textarea{width:100%;min-height:240px;border:1px solid var(--line);border-radius:12px;padding:14px;font:15px/1.5 "JetBrains Mono",ui-monospace,Menlo,monospace;background:var(--card);color:var(--ink);resize:vertical;tab-size:2}
 textarea.prose{font:16px/1.6 Inter,system-ui,sans-serif;min-height:180px}
@@ -119,6 +122,7 @@ textarea:focus{outline:2px solid var(--blue);outline-offset:1px}
       timeup: "Temps écoulé : ta copie est rendue.", paste: "Le copier-coller est désactivé pendant l'évaluation.", hello: "Bonjour",
       r5: "Une question à la fois : quand tu passes à la suivante, tu ne peux plus revenir en arrière.", startnofs: "Commencer", contnofs: "Continuer",
       r6: "Après chaque réponse, la solution s'affiche : prends le temps de la lire avant de passer à la suite.", sol: "La solution", readfor: "Lis la solution : tu pourras continuer dans {s} s", nextq: "Question suivante →",
+      grading: "Correction de ta réponse…", grade: "Ta note", gradelater: "Ta note arrivera avec la correction, à la fin.",
       pass: "Passer →", validate: "Valider et continuer →", nogoback: "Une fois passée, tu ne pourras plus revenir sur cette question.", passed: "Cette question est déjà passée.",
       mine: "Ta réponse", noans: "Pas de réponse.", fb: "Correction", right: "bonne réponse", picked: "ton choix", search: "Chercher", toreview: "À revoir",
       toreviewsub: "Les notions des questions que tu as manquées : cherche-les pour comprendre ce qui t'a manqué.", marks: "Les erreurs dans ton code", line: "ligne",
@@ -136,6 +140,7 @@ textarea:focus{outline:2px solid var(--blue);outline-offset:1px}
       timeup: "Time is up: your paper is handed in.", paste: "Copy-paste is disabled during the assessment.", hello: "Hello",
       r5: "One question at a time: once you move on to the next one, you can't go back.", startnofs: "Start", contnofs: "Continue",
       r6: "After each answer, the solution shows: take the time to read it before moving on.", sol: "The solution", readfor: "Read the solution: you can go on in {s} s", nextq: "Next question →",
+      grading: "Grading your answer…", grade: "Your grade", gradelater: "Your grade will come with the correction, at the end.",
       pass: "Skip →", validate: "Answer and continue →", nogoback: "Once you move on, you can't come back to this question.", passed: "This question is already passed.",
       mine: "Your answer", noans: "No answer.", fb: "Correction", right: "right answer", picked: "your choice", search: "Search", toreview: "To review",
       toreviewsub: "The notions of the questions you missed: look them up to understand what was missing.", marks: "The mistakes in your code", line: "line",
@@ -371,6 +376,7 @@ textarea:focus{outline:2px solid var(--blue);outline-offset:1px}
       + '<div class="card"><div class="qhead"><span class="tag">💡 ' + tr("sol") + '</span><span class="muted small">' + (paper.indexOf(q) + 1) + " / " + paper.length + "</span></div>"
       + '<p class="prompt" translate="no">' + esc(q.prompt) + "</p>"
       + '<div class="rv-lbl">' + tr("mine") + '</div><div class="rv">' + mine + "</div>"
+      + '<div class="rv-lbl">' + tr("grade") + '</div><div class="rvg" id="rvg"><span class="muted">' + tr("grading") + "</span></div>"
       + '<div class="rv-lbl">' + tr("sol") + '</div><div class="rv sol">' + esc(rv.text) + "</div>"
       + '<div class="nav"><span class="saved" id="rvt"></span><button class="btn" id="rvnext" disabled>' + (last ? tr("finish") : tr("nextq")) + "</button></div></div></div>";
     const b = document.getElementById("rvnext"), t = document.getElementById("rvt");
@@ -379,6 +385,15 @@ textarea:focus{outline:2px solid var(--blue);outline-offset:1px}
     const iv = setInterval(step, 1000); step();
     b.onclick = () => { if (b.disabled) return; clearInterval(iv); then(); };
     tick();
+    // their grade (the AI reads the answer meanwhile): it fills in while they read
+    post("/grade", { qid: q.id }).catch(() => null).then((r) => {
+      const box = document.getElementById("rvg");
+      if (!box) return;
+      const g = r && r.grade;
+      if (!g) { box.innerHTML = '<span class="muted">' + tr("gradelater") + "</span>"; return; }
+      box.className = "rvg " + g.verdict;
+      box.innerHTML = '<b class="sc">' + (r.points != null ? r.points + " / " + q.points + " " + tr("pts") : g.score + " %") + "</b><span><b>" + esc(T[L].v[g.verdict] || "") + "</b> · " + esc(g.comment || "") + "</span>";
+    });
   }
   function confirmFinish() {
     const n = paper.filter(answered).length;

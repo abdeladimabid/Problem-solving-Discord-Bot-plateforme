@@ -70,7 +70,7 @@ export default {
     const cert = url.pathname.match(/^\/cert\/([A-Za-z0-9._-]{40,260})$/);
     if (cert && request.method === "GET") return certPage(env, cert[1]);
     if (url.pathname === "/auth/discord") return handleAuth(request, env);
-    const quiz = url.pathname.match(/^\/quiz\/(\d+\.\d+\.[A-Za-z0-9_-]{32}|expired)(?:\/(info|start|answer|event|state|submit|translate|results))?$/);
+    const quiz = url.pathname.match(/^\/quiz\/(\d+\.\d+\.[A-Za-z0-9_-]{32}|expired)(?:\/(info|start|answer|event|state|submit|translate|results|grade))?$/);
     if (quiz) return handleQuiz(request, env, ctx, quiz[1], quiz[2]);
     const mes = url.pathname.match(/^\/mes\/(\d+\.\d+\.[A-Za-z0-9_-]{32}|expired)(?:\/(info|start|save|event|run|check|submit|translate))?$/);
     if (mes) return handleMise(request, env, ctx, mes[1], mes[2]);

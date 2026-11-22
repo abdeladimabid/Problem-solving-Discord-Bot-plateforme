@@ -5064,6 +5064,12 @@ section("assessments: the solution after each answer (reading time before « Nex
   const v2 = await quiz("answer", { sid, qid: st.paper[1].id, answer: [], pos: 2, close: true });
   check(v2.d.reveal?.text === "static", "a QCM passed empty: the right choice shows…");
   check((await quiz("answer", { sid, qid: st.paper[1].id, answer: [1], pos: 2 })).d.error === "passed", "…and it's closed: no answering it after seeing the solution");
+  const gq = await quiz("grade", { sid, qid: st.paper[1].id });
+  check(gq.d.grade?.verdict === "empty" && gq.d.points === 0, "its grade at once: a QCM passed empty is « not attempted »");
+  const g1 = await quiz("grade", { sid, qid: st.paper[0].id });
+  check(g1.status === 200 && (g1.d.grade === null || ["correct", "partial", "wrong"].includes(g1.d.grade.verdict)), `a written answer: graded by the AI at once, or later if it doesn't answer (${JSON.stringify(g1.d).slice(0, 160)})`);
+  if (g1.d.grade) check(JSON.parse(q1("SELECT grades FROM assessment_takers WHERE assessment_id = ? AND discord_id = ?", aid, U.carol.id).grades)[st.paper[0].id]?.score === g1.d.grade.score, "…kept in the paper (not graded again at the hand-in)");
+  check((await quiz("grade", { sid, qid: st.paper[2].id })).status === 409, "a question not validated yet: no grade (the solution isn't shown)");
   const late = await api("POST", `/api/assessments/${aid}/options`, { g: G, nav: "free", reveal: 0 });
   check(late.data.assessment.settings.reveal === 45 && late.data.assessment.settings.nav === "forward", "once a student started: the solution mode stays as it was");
 }
