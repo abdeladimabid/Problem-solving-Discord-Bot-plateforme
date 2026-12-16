@@ -558,6 +558,7 @@ function mesResultsTab(root) {
   const learners = done.filter((t) => !t.test);   // the class average leaves out a teacher who tested it
   const avg = learners.length ? Math.round(learners.reduce((s, t) => s + (t.score || 0), 0) / learners.length) : null;
   const toGrade = done.reduce((s, t) => s + t.toGrade, 0);
+  const withSum = done.filter((t) => t.summary), sumTodo = done.filter((t) => !t.summary || t.summaryOld).length;
   // what the item adds to the score: its result × its weight (S1 at 100% with a weight of 15% → +15)
   const gain = (it, id) => Math.round((10 * (it?.score ?? 0) * mesWeight(c, id).pct) / 100) / 10;
   const cell = (t, id) => {
@@ -581,11 +582,29 @@ function mesResultsTab(root) {
         <tbody>${done.map((t) => `<tr><td><button class="res-who" data-ml="${t.id}">${avatar(t.name, t.discord_id)}<span><b>${esc(t.name || t.discord_id)}</b>${t.test ? ` <span class="tag">test</span>` : ""}<small>${t.toGrade ? `${t.toGrade} to grade` : t.sent_at ? "sent ✓" : "open →"}</small></span></button></td>
           <td><div class="res-score"><b style="color:${masteryInk(t.score)}">${t.score}%</b>${meter(t.score)}</div></td>${ids.map((id) => cell(t, id)).join("")}</tr>`).join("")}</tbody></table></div>`
         : `<div class="empty-state"><div style="font-size:40px">📭</div><p class="muted">No paper handed in yet.</p></div>`}
-    </section>`;
+    </section>
+    ${done.length ? `<section class="panel"><div class="panel-head"><h2>AI summary per learner</h2><span class="toolbar" style="margin:0">${sumTodo ? `<button class="btn small primary" id="mr-sum">✨ Write the AI summaries (${sumTodo})</button>` : ""}${withSum.length ? `<button class="btn small" id="mr-sumall" title="Every summary written again from the results as they are now">↻ Write them all again</button>` : ""}</span></div>
+      <p class="muted small" style="margin-top:0">Written by the AI from each learner's results (checks passed and failed, QCM, your grades and comments): their level, what they master, their mistakes, what to work on first and how. It goes with their results by DM when you haven't written a comment.</p>
+      ${withSum.length ? `<div class="ai-sums">${withSum.map((t) => bilanCard(t.name || t.discord_id, t.score, t.summary, `${t.summaryOld ? `<span class="tag" title="A grade changed after it was written">results changed since</span>` : ""}<button class="btn small" data-msum="${t.id}" title="Write it again">↻</button>`)).join("")}</div>`
+        : `<p class="muted small">No summary yet: click « ✨ Write the AI summaries ».</p>`}</section>` : ""}`;
+  // ✨ a few per call, again until none is left (all: every one again, the ones written before the first call)
+  const writeSums = (all) => (e) => busy(e.currentTarget, async () => {
+    let n = 0, since = null, r = null;
+    for (let i = 0; i < 40; i++) {
+      r = await api(`/mises/${m.id}/summaries`, { method: "POST", body: all ? { all: since ?? true } : {} });
+      n += r.done; since = r.since ?? since;
+      if (!r.left || !r.done) break;
+    }
+    toast(r?.error ? `${n} summary(ies) written · ${r.error}` : `${n} summary(ies) written`, !!r?.error);
+    viewMise(m.id);
+  });
+  if ($("#mr-sum")) $("#mr-sum").onclick = writeSums(false);
+  if ($("#mr-sumall")) $("#mr-sumall").onclick = writeSums(true);
+  $$("[data-msum]", root).forEach((b) => b.onclick = () => busy(b, async () => { await api(`/mises/${m.id}/summaries`, { method: "POST", body: { taker: Number(b.dataset.msum) } }); toast("Summary written"); viewMise(m.id); }));
   $$("[data-ml]", root).forEach((b) => b.onclick = () => busy(b, () => mesLearner(Number(b.dataset.ml))));
   $$("[data-mg]", root).forEach((b) => b.onclick = () => busy(b, async () => { const d = await api(`/mises/${m.id}/taker/${b.dataset.mg}`); mesGradeDialog(d, b.dataset.it, () => viewMise(m.id)); }));
   if ($("#mr-claude")) $("#mr-claude").onclick = () => mesClaudeImport(m);
-  if ($("#mr-send")) $("#mr-send").onclick = () => confirmDialog("Send the results?", `Each learner whose paper is fully graded gets their score, each item and your comment (or a short professional one written from their score) by DM.${toGrade ? ` ${toGrade} item(s) still to grade: those learners are skipped.` : ""}`, "Send", async () => {
+  if ($("#mr-send")) $("#mr-send").onclick = () => confirmDialog("Send the results?", `Each learner whose paper is fully graded gets their score, each item and your comment (or their AI summary, else a short one written from their score) by DM.${toGrade ? ` ${toGrade} item(s) still to grade: those learners are skipped.` : ""}`, "Send", async () => {
     const r = await api(`/mises/${m.id}/results`, { method: "POST", body: {} });
     toast(`Sent to ${r.sent} learner(s)${r.skipped ? ` · ${r.skipped} skipped (to grade)` : ""}`);
     viewMise(m.id);
@@ -653,6 +672,9 @@ async function mesLearner(takerId) {
     <div class="grid cols-2-even mes-learner">
       <div><h3 class="mes-h">Answers</h3>${c.situations.map(sitHtml).join("")}<h3 class="mes-h">QCM</h3><ul class="small mes-qlist">${c.qcm.map(qcmHtml).join("")}</ul></div>
       <div><h3 class="mes-h">Timeline</h3><ul class="small ev-list mes-tl">${ev.join("") || "<li class='muted'>Nothing yet.</li>"}</ul>
+        ${d.status === "submitted" ? `<h3 class="mes-h">AI summary ${d.summaryOld ? `<span class="tag" title="A grade changed after it was written">results changed since</span>` : ""}</h3>
+          ${d.summary ? `<div class="ai-sum">${bilanHtml(d.summary)}</div>` : `<p class="small muted" style="margin:0">Not written yet.</p>`}
+          <div class="toolbar" style="margin:6px 0 0"><button class="btn small" id="mls-w">${d.summary ? "↻ Write it again" : "✨ Write it"}</button></div>` : ""}
         ${d.status === "submitted" ? `<h3 class="mes-h">Comment sent with the results</h3><textarea id="mlc" rows="4" style="width:100%">${esc(d.comment || d.defaultComment)}</textarea>
           <div class="toolbar" style="margin:6px 0 0"><button class="btn small" id="mlc-save">Save the comment</button><button class="btn small primary" id="mlc-send">Send their results by DM</button>${d.sent_at ? `<span class="small muted">sent ${fmtDateTime(d.sent_at)}</span>` : ""}</div>` : ""}</div>
     </div>`);
@@ -665,6 +687,11 @@ async function mesLearner(takerId) {
     replayShow({ code: "", sessions }, { name: d.name || d.discord_id, title: `S${c.situations.indexOf(s) + 1} · ${s.title}` });
   });
   $$("[data-gr]", dlg).forEach((b) => b.onclick = () => mesGradeDialog(d, b.dataset.gr, () => { viewMise(m.id).then(() => mesLearner(takerId)); }));
+  if ($("#mls-w")) $("#mls-w").onclick = (e) => busy(e.currentTarget, async () => {
+    await api(`/mises/${m.id}/summaries`, { method: "POST", body: { taker: d.id } });
+    toast("Summary written");
+    await viewMise(m.id); await mesLearner(takerId);
+  });
   if ($("#mlc-save")) $("#mlc-save").onclick = (e) => busy(e.currentTarget, async () => { await api(`/mises/${m.id}/comment`, { method: "PUT", body: { taker: d.id, comment: $("#mlc").value } }); toast("Comment saved"); });
   if ($("#mlc-send")) $("#mlc-send").onclick = (e) => busy(e.currentTarget, async () => {
     await api(`/mises/${m.id}/comment`, { method: "PUT", body: { taker: d.id, comment: $("#mlc").value } });

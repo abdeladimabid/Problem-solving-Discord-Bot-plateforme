@@ -374,6 +374,13 @@ const skillTags = (csv) => (csv || "").split(",").filter(Boolean).map((k) => `<s
 // same thresholds as the bot: 65%+ strong (reliable at medium or hard), 35–64% getting there, under 35% needs work
 const masteryColor = (m) => (m == null ? "var(--surface-2)" : m >= 65 ? "var(--up-bg)" : m >= 35 ? "var(--warn-bg)" : "var(--down-bg)");
 const masteryInk = (m) => (m == null ? "var(--ink-faint)" : m >= 65 ? "var(--up)" : m >= 35 ? "var(--warn)" : "var(--down)");
+// the AI bilan of a paper (assessment, mise en situation): one line per part, « Points forts : … » with its label in colour
+const BILAN_TONE = { "Points forts": "up", Strengths: "up", Erreurs: "down", Mistakes: "down", "À retravailler en priorité": "warn", "Work on first": "warn", Conseil: "info", Advice: "info" };
+const bilanHtml = (text) => String(text || "").split("\n").filter((l) => l.trim()).map((l, i) => {
+  const m = l.match(/^([^:]{3,40}?)\s?:\s(.+)$/);
+  return m && BILAN_TONE[m[1]] ? `<p class="bl-${BILAN_TONE[m[1]]}"><b>${esc(m[1])}</b> ${esc(m[2])}</p>` : `<p class="${i === 0 ? "bl-lead" : ""}">${esc(l)}</p>`;
+}).join("");
+const bilanCard = (name, score, text, extra = "") => `<div class="ai-sum"><div class="ai-sum-h"><b>${esc(name)}</b>${score != null ? `<span style="color:${masteryInk(score)}">${score}%</span>` : ""}${extra}</div>${bilanHtml(text)}</div>`;
 
 // ============================================================ router
 const routes = {

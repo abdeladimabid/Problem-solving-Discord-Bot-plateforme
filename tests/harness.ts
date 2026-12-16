@@ -498,6 +498,8 @@ export const ai = {
   explainQs: [] as string[][],   // the next questions about a student's code (one list per call)
   bugTr: null as any,   // the Bug Hunt translations
   planSum: "Écrire une page en Flexbox et répondre à une question sur Git.", planSumDown: false,   // the sheet's « Actions »: what a plan d'action asks, summed up
+  planLac: "1. Sélection d'éléments du DOM\n2. Gestion des événements", planLacAsked: 0,
+  bilanAsked: 0, bilanUsers: [] as string[], bilanDown: false,   // the AI bilan of a paper (assessment, mise en situation)   // the sheet's « Lacune »: deduced from a plan's actions
 };
 
 // Activités: a week's plan for the days asked, a veille (one invented link among them), a live coding in JavaScript;
@@ -590,9 +592,15 @@ function fakeAI() {
       ai.users.push(user);
       if (ai.mode === "broken") return { response: "sorry, I can't do JSON" };
       if (!input.messages[1]) return { response: '{"ok": true}' };            // health check
+      if (sys.includes("Tu écris le BILAN DÉTAILLÉ")) {
+        ai.bilanAsked++; ai.bilanUsers.push(user);
+        if (ai.bilanDown) return { response: "pas de JSON" };
+        return { response: JSON.stringify({ bref: "Bon niveau.", forts: "Tu maîtrises les sélecteurs (S1, Q1).", erreurs: "S2 : le clic n'est pas géré.", priorites: "addEventListener ; l'objet event", conseil: "Refais S2 avec un écouteur sur le bouton." }) };
+      }
       if (sys.includes("Tu prépares les activités quotidiennes")) return { response: activityAnswer(user) };
       // Mises en situation, "Vérifier mon code": categories, plus what must never reach the learner (a line, a fix, unknown ids)
       if (sys.includes("Tu résumes un plan d'action pédagogique")) { if (ai.planSumDown) throw new Error("AI down"); return { response: ai.planSum }; }
+      if (sys.includes("Tu déduis les lacunes d'un apprenant")) { ai.planLacAsked++; return { response: ai.planLac }; }
       if (sys.includes("qui relit une évaluation")) { const w = ai.qcmWeak.shift(); const e = ai.sitEasy.shift(); const u = ai.qcmUnrelated.shift(); return { response: JSON.stringify({ weak: w ?? [], unrelated: u ?? [], level: e ?? [] }) }; }
       // the QCM's answers judged without the key: by default the first choice of each is the only right one
       if (sys.includes("expert en développement web très rigoureux")) { const qs = JSON.parse(user); const j = ai.qcmJudge.shift(); return { response: JSON.stringify({ q: qs.map((x: any) => ({ n: x.n, right: j?.[x.n] ?? [0] })) }) }; }

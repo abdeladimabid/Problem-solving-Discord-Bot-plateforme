@@ -16,6 +16,7 @@ import { forgetIdent, identOf } from "./identity.ts";
 import { readImagesJson, VisionError } from "./vision.ts";
 import { conceptsOf } from "./review/engine.ts";
 import { extractJson } from "./ai.ts";
+import { bilanSystem, bilanText, fenceData } from "./bilan.ts";
 import { parseComp, techOutside } from "./program.ts";
 import { SKILL_KEYS } from "./skills.ts";
 import { conceptOf, conceptsPrompt, coverage, normConcept, planConcepts } from "./concepts.ts";
@@ -655,9 +656,40 @@ export async function gradeTaker(env: Env, takerId: number, force = false): Prom
     return { ok: false, error: "The AI didn't grade every question" };
   }
   const score = scoreOf(qs, grades);
+  // the detailed bilan, from the whole paper at once (the QCM included); else the short bilans written while grading
+  summary = (await paperBilan(env, qs, grades, answers, score, L, tk)) || summary;
   await run(env, "UPDATE assessment_takers SET grades = ?, score = ?, summary = ?, status = 'graded' WHERE id = ?", JSON.stringify(grades), score, summary, tk.id);
   await applyResults(env, a, tk.id);
   return { ok: true };
+}
+
+/** What the bilan is written from: each question, its result and its correction (never the learner's answer itself). */
+export function bilanUser(qs: Question[], grades: Record<string, Grade>, answers: Record<string, any>, score: number, compact = false): string {
+  const TYPE = { code: "code", explain: "explication", mcq: "QCM" };
+  const res = (g?: Grade) => !g || g.pending ? "pas encore corrigée" : g.verdict === "empty" ? "non tentée"
+    : `${g.verdict === "correct" ? "juste" : g.verdict === "partial" ? "en partie juste" : "fausse"} (${g.score}/100)`;
+  return [`Score global : ${score} %`, ...qs.map((q, i) => {
+    const g = grades[q.id];
+    const notions = [...new Set([...(q.skills || []), ...(q.comps || []).map((c) => `${c.code}N${c.level}`)])].join(", ");
+    const pick = q.type === "mcq" && Array.isArray(answers[q.id]) && answers[q.id].length ? `Sa réponse : ${answers[q.id].map((k: number) => q.choices?.[k] ?? "?").join(" ; ")}` : "";
+    const corr = g && g.verdict !== "empty" && !g.pending ? [g.right && `Juste : ${g.right}`, g.wrong && `Faux ou manquant : ${g.wrong}`,
+      (g.marks || []).slice(0, 3).map((m) => `ligne ${m.line} : ${m.issue}`).join(" ; "), !g.right && !g.wrong ? g.comment : ""].filter(Boolean).join("\n") : "";
+    return [`### Q${i + 1} (${TYPE[q.type]}, ${q.points} pt${notions ? `, notions : ${notions}` : ""}) : ${res(g)}`,
+      `Consigne : ${q.prompt.replace(/\s+/g, " ").slice(0, compact ? 140 : 300)}`, pick && fenceData(pick).slice(0, 300),
+      corr ? `Correction :\n<<<\n${fenceData(corr).slice(0, compact ? 350 : 800)}\n>>>` : ""].filter(Boolean).join("\n");
+  })].join("\n\n");
+}
+/** The detailed bilan of a graded paper ("" when the AI can't write it: the short one stays). */
+async function paperBilan(env: Env, qs: Question[], grades: Record<string, Grade>, answers: Record<string, any>, score: number, L: "fr" | "en", tk: Pick<TakerRow, "id" | "assessment_id">): Promise<string> {
+  if (!qs.length) return "";
+  // the same results as a paper already summed up (the same answers, graded from it): its bilan, no AI call
+  const mine = bilanUser(qs, grades, answers, score);
+  const others = await all<{ grades: string | null; answers: string | null; score: number | null; summary: string | null }>(env,
+    "SELECT grades, answers, score, summary FROM assessment_takers WHERE assessment_id = ? AND id <> ? AND status = 'graded' AND score = ? AND summary LIKE '%\n%' LIMIT 60", tk.assessment_id, tk.id, score).catch(() => []);
+  const same = others.find((o) => bilanUser(qs, parse<Record<string, Grade>>(o.grades, {}), parse<Record<string, any>>(o.answers, {}), o.score ?? 0) === mine);
+  if (same?.summary) return same.summary;
+  const ask = await askReview(env, bilanSystem("assessment", L), (compact) => bilanUser(qs, grades, answers, score, compact), 1, { maxTokens: 900 }).catch(() => null);
+  return ask?.ok ? bilanText(ask.data, L) : "";
 }
 
 /** The objectives the AI found in a question, cleaned (weights > 0, at most 10). Anything unclear is "?", never a silent "no". */

@@ -15,9 +15,10 @@ import { nextProgrammeWeek, techSoFar } from "./activities.ts";
 import { RunnerUnavailable, runOnce } from "./runner.ts";
 import {
   AI_CHECKS_PER_ITEM, EVENT_KINDS, FILE_EXTS, aiCheckSystem, aiCheckUser, attempted, buildPrompt, categoryLabel, checkMise, classStats, defaultComment, detectMise,
-  evaluateChecks, fileRules, filterCategories, itemIds, phpWithIncludes, workspaceOf, liveStats, liveStatus, miseChecks, normComp, paperOf, previewOf, scoreMise, toCsv,
+  evaluateChecks, fileRules, filterCategories, itemIds, phpWithIncludes, workspaceOf, liveStats, liveStatus, miseBilanUser, miseChecks, normComp, paperOf, previewOf, scoreMise, toCsv,
 } from "./mises.ts";
 import { chat, extractJson } from "./ai.ts";
+import { bilanHash, bilanSystem, bilanText } from "./bilan.ts";
 import { netFlags } from "./identity.ts";
 import { cleanConcepts, conceptsPrompt, getConcepts, knownConcepts, suggestScope } from "./concepts.ts";
 import { aiBudgetOk, aiBudgetUse } from "./db.ts";
@@ -32,7 +33,7 @@ export class MiseError extends Error { status: number; constructor(msg: string, 
 export interface MiseRow { id: number; guild_id: string; title: string; week: number | null; sprint: number | null; comps: string | null; target: string | null; settings: string | null; content: string; status: string; starts_at: number | null; ends_at: number | null; created_at: number; opened_at: number | null; closed_at: number | null }
 export interface MiseTakerRow { id: number; mise_id: number; guild_id: string; discord_id: string; status: string; answers: string | null; spent: string | null; checks: string | null; ai: string | null; logs: string | null; events: string | null;
   cur_item: string | null; item_since: number | null; last_seen: number | null; grades: string | null; score: number | null; comment: string | null; invited_at: number | null; started_at: number | null; submitted_at: number | null; sent_at: number | null;
-  minutes?: number | null; ends_at?: number | null }
+  minutes?: number | null; ends_at?: number | null; summary?: string | null }
 // testers: staff who take it to try it (never "the class") · lockScreen: in full screen, leaving it stops the session until
 // the teacher lets them back (like an assessment) · brief: the brief it was written for
 // oneDevice: the browser that signed in with Discord is the paper's device (another one stops it) · netAlerts: the
@@ -890,7 +891,12 @@ export async function submitTaker(env: Env, takerId: number, ctx: Ctx | null, au
     const c = contentOf(x.m);
     const answers = parse<any>(x.t.answers, {});
     const todo = c.situations.filter((s) => attempted(c, s.id, answers[s.id]));
-    ctx.waitUntil((async () => { for (const s of todo) await aiCheck(env, x.t.id, { item: s.id }, { submit: true }).catch(() => null); })());
+    // then the AI bilan of the paper, from the results and those categories
+    ctx.waitUntil((async () => {
+      for (const s of todo) await aiCheck(env, x.t.id, { item: s.id }, { submit: true }).catch(() => null);
+      const t = await one<MiseTakerRow>(env, "SELECT * FROM mise_takers WHERE id = ?", x.t.id);
+      if (t?.status === "submitted") await writeBilan(env, c, t).catch(() => null);
+    })());
   }
 }
 
@@ -964,6 +970,7 @@ export async function miseView(env: Env, g: GuildRow, id: number) {
       lastAt: Math.max(t.last_seen ?? 0, st.lastAt ?? 0) || null, started_at: t.started_at, submitted_at: t.submitted_at,
       late: t.minutes ? { minutes: t.minutes, endsAt: t.ends_at ?? null } : null,
       score: t.status === "submitted" ? sc.total : null, toGrade: t.status === "submitted" ? sc.toGrade : 0, items: sc.items, sent_at: t.sent_at, comment: t.comment,
+      ...(t.status === "submitted" ? bilanOf(c, t) : { summary: "", summaryOld: false, summaryAt: null }),
     };
   });
   // the class statistics without the teachers who tested it; while no learner has started, the test papers (marked testOnly)
@@ -992,11 +999,57 @@ export async function takerDetail(env: Env, g: GuildRow, id: number, takerId: nu
     checks: Object.fromEntries(Object.entries(d.checks).map(([k, v]) => { const s = c.situations.find((x) => x.id === k); return [k, { at: v.at, results: (v.results ?? []).map((r) => ({ ...r, label: s?.checks.find((x) => x.id === r.id)?.label ?? r.id })) }]; })),
     ai: Object.fromEntries(Object.entries(ai).map(([k, v]) => [k, v.map((x) => ({ at: x.at, submit: !!x.submit, categories: x.categories.map((id) => ({ id, label: categoryLabel(id) })) }))])),
     events: parse<MiseEvent[]>(t.events, []), stats: liveStats(parse<MiseEvent[]>(t.events, []), now()),
-    defaultComment: defaultComment(sc.total, weakNotions(c, sc)),
+    ...bilanOf(c, t),
+    defaultComment: bilanOf(c, t).summary || defaultComment(sc.total, weakNotions(c, sc)),
   };
 }
 const weakNotions = (c: MiseContent, sc: ReturnType<typeof scoreMise>) =>
   [...new Set([...c.situations.filter((s) => (sc.items[s.id]?.score ?? 0) < 60).flatMap((s) => s.notions), ...c.qcm.filter((q) => (sc.items[q.id]?.score ?? 0) < 60).map((q) => q.notion)])];
+
+// ------------------------------------------------------------------ the AI bilan of each paper
+/** What the bilan is written from (the results, item by item) and its hash: a grade changed → the bilan is out of date. */
+function bilanInput(c: MiseContent, t: MiseTakerRow) {
+  const d = dataOf(t), sc = scoreMise(c, d);
+  const ai = parse<Record<string, { categories: string[]; submit?: boolean }[]>>(t.ai, {}), spent = parse<Record<string, number>>(t.spent, {});
+  const user = (compact: boolean) => miseBilanUser(c, d, sc, ai, spent, compact);
+  return { user, h: bilanHash(user(false)), sc };
+}
+/** The bilan kept for a paper: its text, and whether the results changed since it was written. */
+function bilanOf(c: MiseContent, t: MiseTakerRow): { summary: string; summaryOld: boolean; summaryAt: number | null } {
+  const b = parse<{ text?: string; h?: string; at?: number } | null>(t.summary ?? null, null);
+  if (!b?.text) return { summary: "", summaryOld: false, summaryAt: null };
+  return { summary: b.text, summaryOld: t.status === "submitted" && b.h !== bilanInput(c, t).h, summaryAt: b.at ?? null };
+}
+/** The AI writes (or writes again) the bilan of one handed-in paper. */
+async function writeBilan(env: Env, c: MiseContent, t: MiseTakerRow): Promise<{ ok: boolean; text?: string; error?: string }> {
+  const inp = bilanInput(c, t);
+  const ask = await askReview(forClass(env, t.guild_id), bilanSystem("mise", "fr"), inp.user, 1, { maxTokens: 900 }).catch((e) => ({ ok: false, msg: String(e?.message ?? e) }) as const);
+  const text = ask.ok ? bilanText((ask as any).data, "fr") : "";
+  if (!text) return { ok: false, error: (ask as any).msg || "The AI didn't write a usable summary: try again in a minute." };
+  await run(env, "UPDATE mise_takers SET summary = ? WHERE id = ?", JSON.stringify({ text, h: inp.h, at: now() }), t.id);
+  return { ok: true, text };
+}
+/** ✨ The AI summaries of the papers handed in: one learner (written again), or the ones missing or out of date, a few per call. */
+export async function miseBilans(env: Env, g: GuildRow, id: number, b: any) {
+  const m = await getMise(env, g, id);
+  const c = contentOf(m);
+  const takers = await all<MiseTakerRow>(env, "SELECT * FROM mise_takers WHERE mise_id = ? AND status = 'submitted' ORDER BY id", id);
+  if (b?.taker != null) {
+    const t = takers.find((x) => x.id === Number(b.taker));
+    if (!t) throw new MiseError("This learner hasn't handed in their paper.", 404);
+    const r = await writeBilan(env, c, t);
+    if (!r.ok) throw new MiseError(r.error || "The AI didn't answer.", 503);
+    return { done: 1, left: 0, summary: r.text };
+  }
+  // all: every paper again, the ones written before that time (the dashboard asks again until none is left)
+  const since = b?.all === true ? now() : Math.max(0, Number(b?.all) || 0);
+  const todo = takers.filter((t) => { const x = bilanOf(c, t); return !x.summary || x.summaryOld || (since > 0 && (x.summaryAt ?? 0) < since); });
+  const batch = todo.slice(0, 4);
+  let done = 0, error = "";
+  for (const t of batch) { const r = await writeBilan(env, c, t); if (r.ok) done++; else { error = r.error || ""; break; } }
+  if (!done && error) throw new MiseError(error, 503);
+  return { done, left: todo.length - done, since: since || undefined, error: error || undefined };
+}
 
 /** The teacher's grade of one item (0–100, a comment), or back to the automatic one (score null). */
 export async function setGrade(env: Env, g: GuildRow, id: number, b: any) {
@@ -1038,7 +1091,8 @@ export async function sendResults(env: Env, g: GuildRow, id: number, b: any) {
       ...c.qcm.map((q, i) => { const it = sc.items[q.id], ch = d.answers[q.id]?.choice; return { name: `${icon(it.score, it.attempted)} QCM ${i + 1} · ${q.notion}`.slice(0, 250),
         value: note(q.id, ch === q.correct ? "Bonne réponse." : `${ch == null ? "Pas de réponse." : "Mauvaise réponse."} La bonne réponse : ${q.choices[q.correct]}. À revoir : ${q.notion}.`).slice(0, 1000) }; }),
     ].slice(0, 25);
-    const comment = str(t.comment, 1000) || defaultComment(sc.total, weakNotions(c, sc));
+    // the teacher's comment, else the AI bilan, else a short one from the score
+    const comment = str(t.comment, 1000) || bilanOf(c, t).summary || defaultComment(sc.total, weakNotions(c, sc));
     // an embed holds 6000 characters at most: the item comments are cut to fit
     let room = 5600 - comment.length - m.title.length;
     for (const f of fields) { const n = f.name.length + f.value.length; if (n > room) f.value = f.value.slice(0, Math.max(20, room - f.name.length - 1)) + "…"; room -= f.name.length + f.value.length; }

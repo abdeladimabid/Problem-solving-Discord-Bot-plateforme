@@ -557,6 +557,8 @@ async function wpCopyDialog(o = {}) {
     const students = $$(".wpc-row input:checked", dlg).map((i) => i.value);
     if (!students.length && !(o.all && wpDraft() && !wpClass())) throw new Error("Choose at least one student.");
     const send = $("#wpc-send", dlg).value === "1";
+    // every student ticked: a plan for the whole class (kept out of the Suivi Formateur sheet's plans d'action)
+    const all = rows.length > 0 && students.length >= rows.length;
     // the whole class: this draft goes too (to its student), with what was just typed
     if (o.all && send && wpDraft() && !wpClass()) {
       const r0 = await api(`/wplans/${p.id}/send`, { method: "POST", body: { edits: { steps: p.steps, title: $("#wp-title")?.value ?? p.title, message: $("#wp-msg")?.value ?? p.message, due_at: wpDueValue(), gated: !!p.gated } } });
@@ -567,7 +569,7 @@ async function wpCopyDialog(o = {}) {
     const r = { made: [] };
     for (let i = 0; i < students.length; i += 10) {
       if (students.length > 10) $("#wpc-n", dlg).textContent = `Sending… ${i}/${students.length}`;
-      r.made.push(...(await api(`/wplans/${p.id}/copy`, { method: "POST", body: { students: students.slice(i, i + 10), send } })).made);
+      r.made.push(...(await api(`/wplans/${p.id}/copy`, { method: "POST", body: { students: students.slice(i, i + 10), send, all } })).made);
     }
     dlg.close();
     const noDm = send ? r.made.filter((c) => !c.dm).length : 0;

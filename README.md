@@ -394,7 +394,7 @@ Web tests in full screen. Create one from **✨ Generate with AI** (a topic and 
   - multiple choice is graded at once; code and explanations by the AI with your expected answer (spelling and language mistakes are ignored)
   - **↻ Grade with AI** grades what's left, keeping your changes
   - click a student to read their paper, or a score to change it
-  - also: the average per question, the hardest questions, an AI summary per student, and **Send results by DM**
+  - also: the average per question, the hardest questions, an AI summary per student (detailed: level, strengths, mistakes, what to work on first, advice; written from the whole paper's grades, the QCM included), and **Send results by DM**
   - per student: **Send** (or **Resend**) on their row, or tick some and **Send to selected**: the same message as the global send. The row says « ✓ sent 7 Nov, 14:02 », or « ⚠ changed since it was sent » when a grade changed after.
 - **🔗 Share:** a link to the questions (never the papers). Another teacher imports a draft copy. **New link** stops the old one.
 
@@ -485,6 +485,7 @@ Once it's running: **＋ Add learners**, **Resend** one learner's link, **⏱ Mo
   - HTML/CSS/JS runs in a sandboxed frame with scripts only and its own empty origin: no cookies, no access to the page or the dashboard, and a CSP that blocks all network access. The console and errors show as the browser gives them.
   - PHP and Node.js run on the code runner.
   - SQL runs with sql.js.
+- **La base de données** (SQL situations only): a card under the context with three tabs. **Schéma** draws the tables as SQLite reads them from `schema` (columns, types, 🔑 primary keys, 🔗 foreign keys and 1 → N links). A `<table>_id` column is linked to its table when the schema declares no foreign key. **Données** shows every row, and **SQL** shows the script.
 - **The automatic checks** show ✓ / ✗ with their labels. The expected values stay on the server, which compares them with what the page measured.
 - **🔎 Vérifier mon code** (3 per situation) is a small AI call that returns **only the category** of the problem (« Problème de sélection d'élément », « Erreur de syntaxe »…) or « Aucun problème détecté ». It never gives a line, code, a fix or a hint:
   - the server keeps only category ids from the fixed list, and the page shows fixed labels;
@@ -520,11 +521,12 @@ The success by competency and by notion (weakest first) shows the class's lacune
 
 **Results:**
 - **The score** comes from the checks passed in each situation and the QCM answers, weighted by the points. A situation without checks waits for your grade.
-- **Your grades:** click a score to change it (✎). Click a learner to write their comment; a short, professional one is proposed from their score and weak notions.
+- **Your grades:** click a score to change it (✎). Click a learner to write their comment; their AI summary is proposed (else a short one from their score and weak notions).
+- **AI summary per learner:** written when a paper is handed in, or with **✨ Write the AI summaries** (the missing ones, and the ones whose results changed since). From the results only (checks passed and failed, the kinds of problems seen at hand-in, the QCM, your grades and comments), never the code: their level, strengths, mistakes, what to work on first, one piece of advice. **↻** writes one again. Sent with the results when you wrote no comment.
 - **The record:** once nothing is left to grade, the results go to their competencies (source `mise`) and skills, like an assessment.
 - **By DM:** **Send the results by DM** sends only when you click (to everyone, or one learner). **⬇ CSV** exports the results.
 
-Code: `src/bot/codeeditor.ts` (the editor), `src/shared/mises.ts` (pure: format, checks, prompt, scoring, the AI filter, statistics, the learner's files), `src/shared/misesdb.ts` (D1), `src/bot/mises.ts` (the learner page), `src/admin/misesapi.ts`, `public/mises.js`. Migration `0075_mises.sql`.
+Code: `src/bot/codeeditor.ts` (the editor), `src/shared/mises.ts` (pure: format, checks, prompt, scoring, the AI filter, statistics, the learner's files), `src/shared/misesdb.ts` (D1), `src/bot/mises.ts` (the learner page), `src/admin/misesapi.ts`, `public/mises.js`. Migrations `0075_mises.sql`, `0085_mise_summary.sql` (the AI summary). The AI summary of a paper (assessment or mise): `src/shared/bilan.ts`.
 
 #### Competencies
 - The whole class on the référentiel: the highest level each student validated, and the % of the class that validated each competency.

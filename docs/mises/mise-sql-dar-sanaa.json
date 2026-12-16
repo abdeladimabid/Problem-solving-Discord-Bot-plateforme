@@ -1,0 +1,708 @@
+{
+  "format": "classbot-mise-en-situation@1",
+  "title": "Dar Sanaa : les requêtes SQL (SELECT, WHERE, ORDER BY, GROUP BY, HAVING)",
+  "week": null,
+  "metier": "Boutique en ligne de produits faits main (Fès)",
+  "competencies": [
+    "C6N1"
+  ],
+  "situations": [
+    {
+      "title": "Les clients de Fès",
+      "context": "Tu fais ton stage chez « Dar Sanaa », une boutique en ligne de produits faits main marocains, basée à Fès. Sa base a deux tables : clients (id, nom, ville, date_inscription) et commandes (id, client_id, produit, categorie, montant en DH, date_commande au format AAAA-MM-JJ, statut : 'livree', 'en_attente' ou 'annulee'). La base est affichée à côté : lis-la avant d'écrire ta requête. La gérante prépare une journée portes ouvertes à l'atelier et veut inviter les clients de la ville.",
+      "difficulty": 1,
+      "competencies": [
+        "C6N1"
+      ],
+      "notions": [
+        "SELECT",
+        "WHERE ="
+      ],
+      "skills": [
+        "sql"
+      ],
+      "runtime": "sql",
+      "files": [
+        {
+          "name": "requete.sql",
+          "lang": "sql",
+          "starter": "-- Situation 1 : Les clients de Fès\n-- Écris ta requête ici (une seule requête SELECT), puis exécute-la et regarde le résultat.\n\n"
+        }
+      ],
+      "schema": "CREATE TABLE clients (\n  id INTEGER PRIMARY KEY,\n  nom TEXT NOT NULL,\n  ville TEXT NOT NULL,\n  date_inscription TEXT NOT NULL\n);\n\nCREATE TABLE commandes (\n  id INTEGER PRIMARY KEY,\n  client_id INTEGER NOT NULL REFERENCES clients(id),\n  produit TEXT NOT NULL,\n  categorie TEXT NOT NULL,\n  montant INTEGER NOT NULL,\n  date_commande TEXT NOT NULL,\n  statut TEXT NOT NULL\n);\n\nINSERT INTO clients (id, nom, ville, date_inscription) VALUES\n(1, 'Amina Benali', 'Fes', '2023-11-04'),\n(2, 'Youssef El Idrissi', 'Casablanca', '2024-01-15'),\n(3, 'Salma Ouazzani', 'Fes', '2024-02-20'),\n(4, 'Karim Tazi', 'Rabat', '2023-09-30'),\n(5, 'Nadia Chraibi', 'Casablanca', '2024-03-12'),\n(6, 'Omar Bennani', 'Marrakech', '2024-05-08'),\n(7, 'Hiba Alaoui', 'Fes', '2024-06-01'),\n(8, 'Mehdi Saidi', 'Tanger', '2023-12-19'),\n(9, 'Imane Fassi', 'Casablanca', '2024-07-22'),\n(10, 'Hamza Berrada', 'Rabat', '2024-08-03');\n\nINSERT INTO commandes (id, client_id, produit, categorie, montant, date_commande, statut) VALUES\n(1, 1, 'Tajine décoré', 'Poterie', 180, '2024-01-10', 'livree'),\n(2, 2, 'Tapis berbère', 'Tapis', 1200, '2024-01-22', 'livree'),\n(3, 1, 'Babouches', 'Cuir', 250, '2024-02-05', 'livree'),\n(4, 3, 'Huile d''argan 250 ml', 'Argan', 95, '2024-02-14', 'livree'),\n(5, 5, 'Pouf en cuir', 'Cuir', 420, '2024-03-01', 'en_attente'),\n(6, 2, 'Plat à couscous', 'Poterie', 210, '2024-03-09', 'livree'),\n(7, 4, 'Kilim', 'Tapis', 850, '2023-12-28', 'livree'),\n(8, 6, 'Savon noir', 'Argan', 60, '2024-04-11', 'annulee'),\n(9, 1, 'Sac en cuir', 'Cuir', 390, '2024-04-20', 'livree'),\n(10, 7, 'Vase émaillé', 'Poterie', 145, '2024-05-03', 'en_attente'),\n(11, 2, 'Coussin brodé', 'Tapis', 275, '2024-05-17', 'livree'),\n(12, 9, 'Huile d''argan 500 ml', 'Argan', 170, '2024-06-02', 'livree'),\n(13, 3, 'Ceinture en cuir', 'Cuir', 130, '2024-06-15', 'annulee'),\n(14, 5, 'Tapis Azilal', 'Tapis', 1500, '2024-07-04', 'livree'),\n(15, 8, 'Bol en terre cuite', 'Poterie', 75, '2023-11-30', 'livree'),\n(16, 1, 'Crème à l''argan', 'Argan', 120, '2024-08-08', 'livree'),\n(17, 9, 'Portefeuille', 'Cuir', 160, '2024-08-21', 'en_attente'),\n(18, 2, 'Lampe en poterie', 'Poterie', 330, '2024-09-02', 'livree'),\n(19, 6, 'Tapis de prière', 'Tapis', 640, '2024-09-18', 'annulee'),\n(20, 9, 'Sacoche', 'Cuir', 510, '2024-10-05', 'livree');",
+      "questions": [
+        "1. Affiche seulement la colonne nom des clients.",
+        "2. Garde uniquement ceux dont la ville est 'Fes' (écrit sans accent dans la base)."
+      ],
+      "expected": "Une seule colonne (nom), une ligne par client qui habite à Fes : 3 clients.",
+      "solution": [
+        {
+          "name": "requete.sql",
+          "content": "SELECT nom\nFROM clients\nWHERE ville = 'Fes';"
+        }
+      ],
+      "checks": [
+        {
+          "type": "sql-rows",
+          "rows": [
+            [
+              "Amina Benali"
+            ],
+            [
+              "Salma Ouazzani"
+            ],
+            [
+              "Hiba Alaoui"
+            ]
+          ],
+          "label": "La requête renvoie les bonnes lignes"
+        },
+        {
+          "type": "source",
+          "file": "requete.sql",
+          "pattern": "\\bWHERE\\b",
+          "label": "La requête filtre avec WHERE"
+        }
+      ],
+      "errorHints": [
+        "sql",
+        "syntax",
+        "logic"
+      ],
+      "points": 2
+    },
+    {
+      "title": "Les tapis, du plus cher au moins cher",
+      "context": "Tu fais ton stage chez « Dar Sanaa », une boutique en ligne de produits faits main marocains, basée à Fès. Sa base a deux tables : clients (id, nom, ville, date_inscription) et commandes (id, client_id, produit, categorie, montant en DH, date_commande au format AAAA-MM-JJ, statut : 'livree', 'en_attente' ou 'annulee'). La base est affichée à côté : lis-la avant d'écrire ta requête. Pour la vitrine du site, on veut montrer les tapis en commençant par le plus cher.",
+      "difficulty": 1,
+      "competencies": [
+        "C6N1"
+      ],
+      "notions": [
+        "ORDER BY … DESC"
+      ],
+      "skills": [
+        "sql"
+      ],
+      "runtime": "sql",
+      "files": [
+        {
+          "name": "requete.sql",
+          "lang": "sql",
+          "starter": "-- Situation 2 : Les tapis, du plus cher au moins cher\n-- Écris ta requête ici (une seule requête SELECT), puis exécute-la et regarde le résultat.\n\n"
+        }
+      ],
+      "schema": "CREATE TABLE clients (\n  id INTEGER PRIMARY KEY,\n  nom TEXT NOT NULL,\n  ville TEXT NOT NULL,\n  date_inscription TEXT NOT NULL\n);\n\nCREATE TABLE commandes (\n  id INTEGER PRIMARY KEY,\n  client_id INTEGER NOT NULL REFERENCES clients(id),\n  produit TEXT NOT NULL,\n  categorie TEXT NOT NULL,\n  montant INTEGER NOT NULL,\n  date_commande TEXT NOT NULL,\n  statut TEXT NOT NULL\n);\n\nINSERT INTO clients (id, nom, ville, date_inscription) VALUES\n(1, 'Amina Benali', 'Fes', '2023-11-04'),\n(2, 'Youssef El Idrissi', 'Casablanca', '2024-01-15'),\n(3, 'Salma Ouazzani', 'Fes', '2024-02-20'),\n(4, 'Karim Tazi', 'Rabat', '2023-09-30'),\n(5, 'Nadia Chraibi', 'Casablanca', '2024-03-12'),\n(6, 'Omar Bennani', 'Marrakech', '2024-05-08'),\n(7, 'Hiba Alaoui', 'Fes', '2024-06-01'),\n(8, 'Mehdi Saidi', 'Tanger', '2023-12-19'),\n(9, 'Imane Fassi', 'Casablanca', '2024-07-22'),\n(10, 'Hamza Berrada', 'Rabat', '2024-08-03');\n\nINSERT INTO commandes (id, client_id, produit, categorie, montant, date_commande, statut) VALUES\n(1, 1, 'Tajine décoré', 'Poterie', 180, '2024-01-10', 'livree'),\n(2, 2, 'Tapis berbère', 'Tapis', 1200, '2024-01-22', 'livree'),\n(3, 1, 'Babouches', 'Cuir', 250, '2024-02-05', 'livree'),\n(4, 3, 'Huile d''argan 250 ml', 'Argan', 95, '2024-02-14', 'livree'),\n(5, 5, 'Pouf en cuir', 'Cuir', 420, '2024-03-01', 'en_attente'),\n(6, 2, 'Plat à couscous', 'Poterie', 210, '2024-03-09', 'livree'),\n(7, 4, 'Kilim', 'Tapis', 850, '2023-12-28', 'livree'),\n(8, 6, 'Savon noir', 'Argan', 60, '2024-04-11', 'annulee'),\n(9, 1, 'Sac en cuir', 'Cuir', 390, '2024-04-20', 'livree'),\n(10, 7, 'Vase émaillé', 'Poterie', 145, '2024-05-03', 'en_attente'),\n(11, 2, 'Coussin brodé', 'Tapis', 275, '2024-05-17', 'livree'),\n(12, 9, 'Huile d''argan 500 ml', 'Argan', 170, '2024-06-02', 'livree'),\n(13, 3, 'Ceinture en cuir', 'Cuir', 130, '2024-06-15', 'annulee'),\n(14, 5, 'Tapis Azilal', 'Tapis', 1500, '2024-07-04', 'livree'),\n(15, 8, 'Bol en terre cuite', 'Poterie', 75, '2023-11-30', 'livree'),\n(16, 1, 'Crème à l''argan', 'Argan', 120, '2024-08-08', 'livree'),\n(17, 9, 'Portefeuille', 'Cuir', 160, '2024-08-21', 'en_attente'),\n(18, 2, 'Lampe en poterie', 'Poterie', 330, '2024-09-02', 'livree'),\n(19, 6, 'Tapis de prière', 'Tapis', 640, '2024-09-18', 'annulee'),\n(20, 9, 'Sacoche', 'Cuir', 510, '2024-10-05', 'livree');",
+      "questions": [
+        "1. Affiche, dans cet ordre, les colonnes produit puis montant des commandes.",
+        "2. Garde uniquement la catégorie 'Tapis'.",
+        "3. Trie du montant le plus grand au plus petit."
+      ],
+      "expected": "Deux colonnes (produit, montant), les 5 commandes de tapis, triées par montant décroissant.",
+      "solution": [
+        {
+          "name": "requete.sql",
+          "content": "SELECT produit, montant\nFROM commandes\nWHERE categorie = 'Tapis'\nORDER BY montant DESC;"
+        }
+      ],
+      "checks": [
+        {
+          "type": "sql-rows",
+          "rows": [
+            [
+              "Tapis Azilal",
+              1500
+            ],
+            [
+              "Tapis berbère",
+              1200
+            ],
+            [
+              "Kilim",
+              850
+            ],
+            [
+              "Tapis de prière",
+              640
+            ],
+            [
+              "Coussin brodé",
+              275
+            ]
+          ],
+          "ordered": true,
+          "label": "La requête renvoie les bonnes lignes, dans le bon ordre"
+        },
+        {
+          "type": "source",
+          "file": "requete.sql",
+          "pattern": "ORDER\\s+BY",
+          "label": "Le résultat est trié avec ORDER BY"
+        }
+      ],
+      "errorHints": [
+        "sql",
+        "syntax",
+        "logic"
+      ],
+      "points": 2
+    },
+    {
+      "title": "Les grosses commandes livrées",
+      "context": "Tu fais ton stage chez « Dar Sanaa », une boutique en ligne de produits faits main marocains, basée à Fès. Sa base a deux tables : clients (id, nom, ville, date_inscription) et commandes (id, client_id, produit, categorie, montant en DH, date_commande au format AAAA-MM-JJ, statut : 'livree', 'en_attente' ou 'annulee'). La base est affichée à côté : lis-la avant d'écrire ta requête. Le service client appelle les clients des grosses commandes déjà livrées pour avoir leur avis.",
+      "difficulty": 2,
+      "competencies": [
+        "C6N1"
+      ],
+      "notions": [
+        "AND",
+        "> (strictement)",
+        "ORDER BY … ASC"
+      ],
+      "skills": [
+        "sql"
+      ],
+      "runtime": "sql",
+      "files": [
+        {
+          "name": "requete.sql",
+          "lang": "sql",
+          "starter": "-- Situation 3 : Les grosses commandes livrées\n-- Écris ta requête ici (une seule requête SELECT), puis exécute-la et regarde le résultat.\n\n"
+        }
+      ],
+      "schema": "CREATE TABLE clients (\n  id INTEGER PRIMARY KEY,\n  nom TEXT NOT NULL,\n  ville TEXT NOT NULL,\n  date_inscription TEXT NOT NULL\n);\n\nCREATE TABLE commandes (\n  id INTEGER PRIMARY KEY,\n  client_id INTEGER NOT NULL REFERENCES clients(id),\n  produit TEXT NOT NULL,\n  categorie TEXT NOT NULL,\n  montant INTEGER NOT NULL,\n  date_commande TEXT NOT NULL,\n  statut TEXT NOT NULL\n);\n\nINSERT INTO clients (id, nom, ville, date_inscription) VALUES\n(1, 'Amina Benali', 'Fes', '2023-11-04'),\n(2, 'Youssef El Idrissi', 'Casablanca', '2024-01-15'),\n(3, 'Salma Ouazzani', 'Fes', '2024-02-20'),\n(4, 'Karim Tazi', 'Rabat', '2023-09-30'),\n(5, 'Nadia Chraibi', 'Casablanca', '2024-03-12'),\n(6, 'Omar Bennani', 'Marrakech', '2024-05-08'),\n(7, 'Hiba Alaoui', 'Fes', '2024-06-01'),\n(8, 'Mehdi Saidi', 'Tanger', '2023-12-19'),\n(9, 'Imane Fassi', 'Casablanca', '2024-07-22'),\n(10, 'Hamza Berrada', 'Rabat', '2024-08-03');\n\nINSERT INTO commandes (id, client_id, produit, categorie, montant, date_commande, statut) VALUES\n(1, 1, 'Tajine décoré', 'Poterie', 180, '2024-01-10', 'livree'),\n(2, 2, 'Tapis berbère', 'Tapis', 1200, '2024-01-22', 'livree'),\n(3, 1, 'Babouches', 'Cuir', 250, '2024-02-05', 'livree'),\n(4, 3, 'Huile d''argan 250 ml', 'Argan', 95, '2024-02-14', 'livree'),\n(5, 5, 'Pouf en cuir', 'Cuir', 420, '2024-03-01', 'en_attente'),\n(6, 2, 'Plat à couscous', 'Poterie', 210, '2024-03-09', 'livree'),\n(7, 4, 'Kilim', 'Tapis', 850, '2023-12-28', 'livree'),\n(8, 6, 'Savon noir', 'Argan', 60, '2024-04-11', 'annulee'),\n(9, 1, 'Sac en cuir', 'Cuir', 390, '2024-04-20', 'livree'),\n(10, 7, 'Vase émaillé', 'Poterie', 145, '2024-05-03', 'en_attente'),\n(11, 2, 'Coussin brodé', 'Tapis', 275, '2024-05-17', 'livree'),\n(12, 9, 'Huile d''argan 500 ml', 'Argan', 170, '2024-06-02', 'livree'),\n(13, 3, 'Ceinture en cuir', 'Cuir', 130, '2024-06-15', 'annulee'),\n(14, 5, 'Tapis Azilal', 'Tapis', 1500, '2024-07-04', 'livree'),\n(15, 8, 'Bol en terre cuite', 'Poterie', 75, '2023-11-30', 'livree'),\n(16, 1, 'Crème à l''argan', 'Argan', 120, '2024-08-08', 'livree'),\n(17, 9, 'Portefeuille', 'Cuir', 160, '2024-08-21', 'en_attente'),\n(18, 2, 'Lampe en poterie', 'Poterie', 330, '2024-09-02', 'livree'),\n(19, 6, 'Tapis de prière', 'Tapis', 640, '2024-09-18', 'annulee'),\n(20, 9, 'Sacoche', 'Cuir', 510, '2024-10-05', 'livree');",
+      "questions": [
+        "1. Affiche, dans cet ordre, les colonnes produit puis montant.",
+        "2. Garde les commandes dont le statut est 'livree' ET dont le montant est strictement supérieur à 300 DH.",
+        "3. Trie du plus petit montant au plus grand."
+      ],
+      "expected": "Deux colonnes (produit, montant) : les commandes livrées de plus de 300 DH, du moins cher au plus cher.",
+      "solution": [
+        {
+          "name": "requete.sql",
+          "content": "SELECT produit, montant\nFROM commandes\nWHERE statut = 'livree' AND montant > 300\nORDER BY montant ASC;"
+        }
+      ],
+      "checks": [
+        {
+          "type": "sql-rows",
+          "rows": [
+            [
+              "Lampe en poterie",
+              330
+            ],
+            [
+              "Sac en cuir",
+              390
+            ],
+            [
+              "Sacoche",
+              510
+            ],
+            [
+              "Kilim",
+              850
+            ],
+            [
+              "Tapis berbère",
+              1200
+            ],
+            [
+              "Tapis Azilal",
+              1500
+            ]
+          ],
+          "ordered": true,
+          "label": "La requête renvoie les bonnes lignes, dans le bon ordre"
+        },
+        {
+          "type": "source",
+          "file": "requete.sql",
+          "pattern": "\\bAND\\b",
+          "label": "Les deux conditions sont combinées"
+        }
+      ],
+      "errorHints": [
+        "sql",
+        "syntax",
+        "logic"
+      ],
+      "points": 2
+    },
+    {
+      "title": "Le bilan des livraisons",
+      "context": "Tu fais ton stage chez « Dar Sanaa », une boutique en ligne de produits faits main marocains, basée à Fès. Sa base a deux tables : clients (id, nom, ville, date_inscription) et commandes (id, client_id, produit, categorie, montant en DH, date_commande au format AAAA-MM-JJ, statut : 'livree', 'en_attente' ou 'annulee'). La base est affichée à côté : lis-la avant d'écrire ta requête. La gérante veut un chiffre pour sa réunion : combien de commandes ont été livrées, et pour quel montant total.",
+      "difficulty": 2,
+      "competencies": [
+        "C6N1"
+      ],
+      "notions": [
+        "COUNT(*)",
+        "SUM()"
+      ],
+      "skills": [
+        "sql"
+      ],
+      "runtime": "sql",
+      "files": [
+        {
+          "name": "requete.sql",
+          "lang": "sql",
+          "starter": "-- Situation 4 : Le bilan des livraisons\n-- Écris ta requête ici (une seule requête SELECT), puis exécute-la et regarde le résultat.\n\n"
+        }
+      ],
+      "schema": "CREATE TABLE clients (\n  id INTEGER PRIMARY KEY,\n  nom TEXT NOT NULL,\n  ville TEXT NOT NULL,\n  date_inscription TEXT NOT NULL\n);\n\nCREATE TABLE commandes (\n  id INTEGER PRIMARY KEY,\n  client_id INTEGER NOT NULL REFERENCES clients(id),\n  produit TEXT NOT NULL,\n  categorie TEXT NOT NULL,\n  montant INTEGER NOT NULL,\n  date_commande TEXT NOT NULL,\n  statut TEXT NOT NULL\n);\n\nINSERT INTO clients (id, nom, ville, date_inscription) VALUES\n(1, 'Amina Benali', 'Fes', '2023-11-04'),\n(2, 'Youssef El Idrissi', 'Casablanca', '2024-01-15'),\n(3, 'Salma Ouazzani', 'Fes', '2024-02-20'),\n(4, 'Karim Tazi', 'Rabat', '2023-09-30'),\n(5, 'Nadia Chraibi', 'Casablanca', '2024-03-12'),\n(6, 'Omar Bennani', 'Marrakech', '2024-05-08'),\n(7, 'Hiba Alaoui', 'Fes', '2024-06-01'),\n(8, 'Mehdi Saidi', 'Tanger', '2023-12-19'),\n(9, 'Imane Fassi', 'Casablanca', '2024-07-22'),\n(10, 'Hamza Berrada', 'Rabat', '2024-08-03');\n\nINSERT INTO commandes (id, client_id, produit, categorie, montant, date_commande, statut) VALUES\n(1, 1, 'Tajine décoré', 'Poterie', 180, '2024-01-10', 'livree'),\n(2, 2, 'Tapis berbère', 'Tapis', 1200, '2024-01-22', 'livree'),\n(3, 1, 'Babouches', 'Cuir', 250, '2024-02-05', 'livree'),\n(4, 3, 'Huile d''argan 250 ml', 'Argan', 95, '2024-02-14', 'livree'),\n(5, 5, 'Pouf en cuir', 'Cuir', 420, '2024-03-01', 'en_attente'),\n(6, 2, 'Plat à couscous', 'Poterie', 210, '2024-03-09', 'livree'),\n(7, 4, 'Kilim', 'Tapis', 850, '2023-12-28', 'livree'),\n(8, 6, 'Savon noir', 'Argan', 60, '2024-04-11', 'annulee'),\n(9, 1, 'Sac en cuir', 'Cuir', 390, '2024-04-20', 'livree'),\n(10, 7, 'Vase émaillé', 'Poterie', 145, '2024-05-03', 'en_attente'),\n(11, 2, 'Coussin brodé', 'Tapis', 275, '2024-05-17', 'livree'),\n(12, 9, 'Huile d''argan 500 ml', 'Argan', 170, '2024-06-02', 'livree'),\n(13, 3, 'Ceinture en cuir', 'Cuir', 130, '2024-06-15', 'annulee'),\n(14, 5, 'Tapis Azilal', 'Tapis', 1500, '2024-07-04', 'livree'),\n(15, 8, 'Bol en terre cuite', 'Poterie', 75, '2023-11-30', 'livree'),\n(16, 1, 'Crème à l''argan', 'Argan', 120, '2024-08-08', 'livree'),\n(17, 9, 'Portefeuille', 'Cuir', 160, '2024-08-21', 'en_attente'),\n(18, 2, 'Lampe en poterie', 'Poterie', 330, '2024-09-02', 'livree'),\n(19, 6, 'Tapis de prière', 'Tapis', 640, '2024-09-18', 'annulee'),\n(20, 9, 'Sacoche', 'Cuir', 510, '2024-10-05', 'livree');",
+      "questions": [
+        "1. Garde seulement les commandes livrées (statut 'livree').",
+        "2. Affiche, dans cet ordre, le nombre de ces commandes (COUNT) puis la somme de leurs montants (SUM).",
+        "3. Le résultat tient en une seule ligne."
+      ],
+      "expected": "Une seule ligne avec deux valeurs : le nombre de commandes livrées puis leur montant total en DH.",
+      "solution": [
+        {
+          "name": "requete.sql",
+          "content": "SELECT COUNT(*) AS nb_commandes, SUM(montant) AS total\nFROM commandes\nWHERE statut = 'livree';"
+        }
+      ],
+      "checks": [
+        {
+          "type": "sql-rows",
+          "rows": [
+            [
+              14,
+              6155
+            ]
+          ],
+          "ordered": true,
+          "label": "La requête renvoie les bonnes lignes, dans le bon ordre"
+        },
+        {
+          "type": "source",
+          "file": "requete.sql",
+          "pattern": "COUNT\\s*\\(",
+          "label": "Le nombre est calculé avec COUNT"
+        },
+        {
+          "type": "source",
+          "file": "requete.sql",
+          "pattern": "SUM\\s*\\(",
+          "label": "Le total est calculé avec SUM"
+        }
+      ],
+      "errorHints": [
+        "sql",
+        "syntax",
+        "logic"
+      ],
+      "points": 3
+    },
+    {
+      "title": "Les clients par ville",
+      "context": "Tu fais ton stage chez « Dar Sanaa », une boutique en ligne de produits faits main marocains, basée à Fès. Sa base a deux tables : clients (id, nom, ville, date_inscription) et commandes (id, client_id, produit, categorie, montant en DH, date_commande au format AAAA-MM-JJ, statut : 'livree', 'en_attente' ou 'annulee'). La base est affichée à côté : lis-la avant d'écrire ta requête. Pour choisir la ville du prochain salon, on veut savoir combien de clients habitent dans chaque ville.",
+      "difficulty": 3,
+      "competencies": [
+        "C6N1"
+      ],
+      "notions": [
+        "GROUP BY",
+        "tri sur deux colonnes"
+      ],
+      "skills": [
+        "sql"
+      ],
+      "runtime": "sql",
+      "files": [
+        {
+          "name": "requete.sql",
+          "lang": "sql",
+          "starter": "-- Situation 5 : Les clients par ville\n-- Écris ta requête ici (une seule requête SELECT), puis exécute-la et regarde le résultat.\n\n"
+        }
+      ],
+      "schema": "CREATE TABLE clients (\n  id INTEGER PRIMARY KEY,\n  nom TEXT NOT NULL,\n  ville TEXT NOT NULL,\n  date_inscription TEXT NOT NULL\n);\n\nCREATE TABLE commandes (\n  id INTEGER PRIMARY KEY,\n  client_id INTEGER NOT NULL REFERENCES clients(id),\n  produit TEXT NOT NULL,\n  categorie TEXT NOT NULL,\n  montant INTEGER NOT NULL,\n  date_commande TEXT NOT NULL,\n  statut TEXT NOT NULL\n);\n\nINSERT INTO clients (id, nom, ville, date_inscription) VALUES\n(1, 'Amina Benali', 'Fes', '2023-11-04'),\n(2, 'Youssef El Idrissi', 'Casablanca', '2024-01-15'),\n(3, 'Salma Ouazzani', 'Fes', '2024-02-20'),\n(4, 'Karim Tazi', 'Rabat', '2023-09-30'),\n(5, 'Nadia Chraibi', 'Casablanca', '2024-03-12'),\n(6, 'Omar Bennani', 'Marrakech', '2024-05-08'),\n(7, 'Hiba Alaoui', 'Fes', '2024-06-01'),\n(8, 'Mehdi Saidi', 'Tanger', '2023-12-19'),\n(9, 'Imane Fassi', 'Casablanca', '2024-07-22'),\n(10, 'Hamza Berrada', 'Rabat', '2024-08-03');\n\nINSERT INTO commandes (id, client_id, produit, categorie, montant, date_commande, statut) VALUES\n(1, 1, 'Tajine décoré', 'Poterie', 180, '2024-01-10', 'livree'),\n(2, 2, 'Tapis berbère', 'Tapis', 1200, '2024-01-22', 'livree'),\n(3, 1, 'Babouches', 'Cuir', 250, '2024-02-05', 'livree'),\n(4, 3, 'Huile d''argan 250 ml', 'Argan', 95, '2024-02-14', 'livree'),\n(5, 5, 'Pouf en cuir', 'Cuir', 420, '2024-03-01', 'en_attente'),\n(6, 2, 'Plat à couscous', 'Poterie', 210, '2024-03-09', 'livree'),\n(7, 4, 'Kilim', 'Tapis', 850, '2023-12-28', 'livree'),\n(8, 6, 'Savon noir', 'Argan', 60, '2024-04-11', 'annulee'),\n(9, 1, 'Sac en cuir', 'Cuir', 390, '2024-04-20', 'livree'),\n(10, 7, 'Vase émaillé', 'Poterie', 145, '2024-05-03', 'en_attente'),\n(11, 2, 'Coussin brodé', 'Tapis', 275, '2024-05-17', 'livree'),\n(12, 9, 'Huile d''argan 500 ml', 'Argan', 170, '2024-06-02', 'livree'),\n(13, 3, 'Ceinture en cuir', 'Cuir', 130, '2024-06-15', 'annulee'),\n(14, 5, 'Tapis Azilal', 'Tapis', 1500, '2024-07-04', 'livree'),\n(15, 8, 'Bol en terre cuite', 'Poterie', 75, '2023-11-30', 'livree'),\n(16, 1, 'Crème à l''argan', 'Argan', 120, '2024-08-08', 'livree'),\n(17, 9, 'Portefeuille', 'Cuir', 160, '2024-08-21', 'en_attente'),\n(18, 2, 'Lampe en poterie', 'Poterie', 330, '2024-09-02', 'livree'),\n(19, 6, 'Tapis de prière', 'Tapis', 640, '2024-09-18', 'annulee'),\n(20, 9, 'Sacoche', 'Cuir', 510, '2024-10-05', 'livree');",
+      "questions": [
+        "1. Affiche, dans cet ordre, la ville puis le nombre de clients de cette ville.",
+        "2. Regroupe les clients par ville.",
+        "3. Trie par nombre de clients décroissant ; à égalité, par ville de A à Z."
+      ],
+      "expected": "Deux colonnes (ville, nombre de clients), une ligne par ville, la plus représentée en premier ; à égalité, l'ordre alphabétique.",
+      "solution": [
+        {
+          "name": "requete.sql",
+          "content": "SELECT ville, COUNT(*) AS nb_clients\nFROM clients\nGROUP BY ville\nORDER BY nb_clients DESC, ville ASC;"
+        }
+      ],
+      "checks": [
+        {
+          "type": "sql-rows",
+          "rows": [
+            [
+              "Casablanca",
+              3
+            ],
+            [
+              "Fes",
+              3
+            ],
+            [
+              "Rabat",
+              2
+            ],
+            [
+              "Marrakech",
+              1
+            ],
+            [
+              "Tanger",
+              1
+            ]
+          ],
+          "ordered": true,
+          "label": "La requête renvoie les bonnes lignes, dans le bon ordre"
+        },
+        {
+          "type": "source",
+          "file": "requete.sql",
+          "pattern": "GROUP\\s+BY",
+          "label": "Les clients sont regroupés avec GROUP BY"
+        }
+      ],
+      "errorHints": [
+        "sql",
+        "syntax",
+        "logic"
+      ],
+      "points": 3
+    },
+    {
+      "title": "Le chiffre d'affaires par catégorie",
+      "context": "Tu fais ton stage chez « Dar Sanaa », une boutique en ligne de produits faits main marocains, basée à Fès. Sa base a deux tables : clients (id, nom, ville, date_inscription) et commandes (id, client_id, produit, categorie, montant en DH, date_commande au format AAAA-MM-JJ, statut : 'livree', 'en_attente' ou 'annulee'). La base est affichée à côté : lis-la avant d'écrire ta requête. Le comptable veut savoir quelle catégorie rapporte le plus. Seules les commandes livrées sont payées.",
+      "difficulty": 3,
+      "competencies": [
+        "C6N1"
+      ],
+      "notions": [
+        "GROUP BY + SUM",
+        "WHERE avant GROUP BY"
+      ],
+      "skills": [
+        "sql"
+      ],
+      "runtime": "sql",
+      "files": [
+        {
+          "name": "requete.sql",
+          "lang": "sql",
+          "starter": "-- Situation 6 : Le chiffre d'affaires par catégorie\n-- Écris ta requête ici (une seule requête SELECT), puis exécute-la et regarde le résultat.\n\n"
+        }
+      ],
+      "schema": "CREATE TABLE clients (\n  id INTEGER PRIMARY KEY,\n  nom TEXT NOT NULL,\n  ville TEXT NOT NULL,\n  date_inscription TEXT NOT NULL\n);\n\nCREATE TABLE commandes (\n  id INTEGER PRIMARY KEY,\n  client_id INTEGER NOT NULL REFERENCES clients(id),\n  produit TEXT NOT NULL,\n  categorie TEXT NOT NULL,\n  montant INTEGER NOT NULL,\n  date_commande TEXT NOT NULL,\n  statut TEXT NOT NULL\n);\n\nINSERT INTO clients (id, nom, ville, date_inscription) VALUES\n(1, 'Amina Benali', 'Fes', '2023-11-04'),\n(2, 'Youssef El Idrissi', 'Casablanca', '2024-01-15'),\n(3, 'Salma Ouazzani', 'Fes', '2024-02-20'),\n(4, 'Karim Tazi', 'Rabat', '2023-09-30'),\n(5, 'Nadia Chraibi', 'Casablanca', '2024-03-12'),\n(6, 'Omar Bennani', 'Marrakech', '2024-05-08'),\n(7, 'Hiba Alaoui', 'Fes', '2024-06-01'),\n(8, 'Mehdi Saidi', 'Tanger', '2023-12-19'),\n(9, 'Imane Fassi', 'Casablanca', '2024-07-22'),\n(10, 'Hamza Berrada', 'Rabat', '2024-08-03');\n\nINSERT INTO commandes (id, client_id, produit, categorie, montant, date_commande, statut) VALUES\n(1, 1, 'Tajine décoré', 'Poterie', 180, '2024-01-10', 'livree'),\n(2, 2, 'Tapis berbère', 'Tapis', 1200, '2024-01-22', 'livree'),\n(3, 1, 'Babouches', 'Cuir', 250, '2024-02-05', 'livree'),\n(4, 3, 'Huile d''argan 250 ml', 'Argan', 95, '2024-02-14', 'livree'),\n(5, 5, 'Pouf en cuir', 'Cuir', 420, '2024-03-01', 'en_attente'),\n(6, 2, 'Plat à couscous', 'Poterie', 210, '2024-03-09', 'livree'),\n(7, 4, 'Kilim', 'Tapis', 850, '2023-12-28', 'livree'),\n(8, 6, 'Savon noir', 'Argan', 60, '2024-04-11', 'annulee'),\n(9, 1, 'Sac en cuir', 'Cuir', 390, '2024-04-20', 'livree'),\n(10, 7, 'Vase émaillé', 'Poterie', 145, '2024-05-03', 'en_attente'),\n(11, 2, 'Coussin brodé', 'Tapis', 275, '2024-05-17', 'livree'),\n(12, 9, 'Huile d''argan 500 ml', 'Argan', 170, '2024-06-02', 'livree'),\n(13, 3, 'Ceinture en cuir', 'Cuir', 130, '2024-06-15', 'annulee'),\n(14, 5, 'Tapis Azilal', 'Tapis', 1500, '2024-07-04', 'livree'),\n(15, 8, 'Bol en terre cuite', 'Poterie', 75, '2023-11-30', 'livree'),\n(16, 1, 'Crème à l''argan', 'Argan', 120, '2024-08-08', 'livree'),\n(17, 9, 'Portefeuille', 'Cuir', 160, '2024-08-21', 'en_attente'),\n(18, 2, 'Lampe en poterie', 'Poterie', 330, '2024-09-02', 'livree'),\n(19, 6, 'Tapis de prière', 'Tapis', 640, '2024-09-18', 'annulee'),\n(20, 9, 'Sacoche', 'Cuir', 510, '2024-10-05', 'livree');",
+      "questions": [
+        "1. Garde seulement les commandes livrées.",
+        "2. Pour chaque catégorie, calcule la somme des montants.",
+        "3. Affiche, dans cet ordre, la categorie puis ce total.",
+        "4. Trie du plus gros total au plus petit."
+      ],
+      "expected": "Deux colonnes (categorie, total des commandes livrées), une ligne par catégorie, la plus rentable en premier.",
+      "solution": [
+        {
+          "name": "requete.sql",
+          "content": "SELECT categorie, SUM(montant) AS total\nFROM commandes\nWHERE statut = 'livree'\nGROUP BY categorie\nORDER BY total DESC;"
+        }
+      ],
+      "checks": [
+        {
+          "type": "sql-rows",
+          "rows": [
+            [
+              "Tapis",
+              3825
+            ],
+            [
+              "Cuir",
+              1150
+            ],
+            [
+              "Poterie",
+              795
+            ],
+            [
+              "Argan",
+              385
+            ]
+          ],
+          "ordered": true,
+          "label": "La requête renvoie les bonnes lignes, dans le bon ordre"
+        },
+        {
+          "type": "source",
+          "file": "requete.sql",
+          "pattern": "GROUP\\s+BY",
+          "label": "Les commandes sont regroupées par catégorie"
+        },
+        {
+          "type": "source",
+          "file": "requete.sql",
+          "pattern": "SUM\\s*\\(",
+          "label": "Le total est calculé avec SUM"
+        }
+      ],
+      "errorHints": [
+        "sql",
+        "syntax",
+        "logic"
+      ],
+      "points": 3
+    },
+    {
+      "title": "Les clients fidèles",
+      "context": "Tu fais ton stage chez « Dar Sanaa », une boutique en ligne de produits faits main marocains, basée à Fès. Sa base a deux tables : clients (id, nom, ville, date_inscription) et commandes (id, client_id, produit, categorie, montant en DH, date_commande au format AAAA-MM-JJ, statut : 'livree', 'en_attente' ou 'annulee'). La base est affichée à côté : lis-la avant d'écrire ta requête. La boutique offre une carte fidélité aux clients qui ont passé au moins 3 commandes (quel que soit leur statut).",
+      "difficulty": 4,
+      "competencies": [
+        "C6N1"
+      ],
+      "notions": [
+        "HAVING",
+        "COUNT(*) >= 3"
+      ],
+      "skills": [
+        "sql"
+      ],
+      "runtime": "sql",
+      "files": [
+        {
+          "name": "requete.sql",
+          "lang": "sql",
+          "starter": "-- Situation 7 : Les clients fidèles\n-- Écris ta requête ici (une seule requête SELECT), puis exécute-la et regarde le résultat.\n\n"
+        }
+      ],
+      "schema": "CREATE TABLE clients (\n  id INTEGER PRIMARY KEY,\n  nom TEXT NOT NULL,\n  ville TEXT NOT NULL,\n  date_inscription TEXT NOT NULL\n);\n\nCREATE TABLE commandes (\n  id INTEGER PRIMARY KEY,\n  client_id INTEGER NOT NULL REFERENCES clients(id),\n  produit TEXT NOT NULL,\n  categorie TEXT NOT NULL,\n  montant INTEGER NOT NULL,\n  date_commande TEXT NOT NULL,\n  statut TEXT NOT NULL\n);\n\nINSERT INTO clients (id, nom, ville, date_inscription) VALUES\n(1, 'Amina Benali', 'Fes', '2023-11-04'),\n(2, 'Youssef El Idrissi', 'Casablanca', '2024-01-15'),\n(3, 'Salma Ouazzani', 'Fes', '2024-02-20'),\n(4, 'Karim Tazi', 'Rabat', '2023-09-30'),\n(5, 'Nadia Chraibi', 'Casablanca', '2024-03-12'),\n(6, 'Omar Bennani', 'Marrakech', '2024-05-08'),\n(7, 'Hiba Alaoui', 'Fes', '2024-06-01'),\n(8, 'Mehdi Saidi', 'Tanger', '2023-12-19'),\n(9, 'Imane Fassi', 'Casablanca', '2024-07-22'),\n(10, 'Hamza Berrada', 'Rabat', '2024-08-03');\n\nINSERT INTO commandes (id, client_id, produit, categorie, montant, date_commande, statut) VALUES\n(1, 1, 'Tajine décoré', 'Poterie', 180, '2024-01-10', 'livree'),\n(2, 2, 'Tapis berbère', 'Tapis', 1200, '2024-01-22', 'livree'),\n(3, 1, 'Babouches', 'Cuir', 250, '2024-02-05', 'livree'),\n(4, 3, 'Huile d''argan 250 ml', 'Argan', 95, '2024-02-14', 'livree'),\n(5, 5, 'Pouf en cuir', 'Cuir', 420, '2024-03-01', 'en_attente'),\n(6, 2, 'Plat à couscous', 'Poterie', 210, '2024-03-09', 'livree'),\n(7, 4, 'Kilim', 'Tapis', 850, '2023-12-28', 'livree'),\n(8, 6, 'Savon noir', 'Argan', 60, '2024-04-11', 'annulee'),\n(9, 1, 'Sac en cuir', 'Cuir', 390, '2024-04-20', 'livree'),\n(10, 7, 'Vase émaillé', 'Poterie', 145, '2024-05-03', 'en_attente'),\n(11, 2, 'Coussin brodé', 'Tapis', 275, '2024-05-17', 'livree'),\n(12, 9, 'Huile d''argan 500 ml', 'Argan', 170, '2024-06-02', 'livree'),\n(13, 3, 'Ceinture en cuir', 'Cuir', 130, '2024-06-15', 'annulee'),\n(14, 5, 'Tapis Azilal', 'Tapis', 1500, '2024-07-04', 'livree'),\n(15, 8, 'Bol en terre cuite', 'Poterie', 75, '2023-11-30', 'livree'),\n(16, 1, 'Crème à l''argan', 'Argan', 120, '2024-08-08', 'livree'),\n(17, 9, 'Portefeuille', 'Cuir', 160, '2024-08-21', 'en_attente'),\n(18, 2, 'Lampe en poterie', 'Poterie', 330, '2024-09-02', 'livree'),\n(19, 6, 'Tapis de prière', 'Tapis', 640, '2024-09-18', 'annulee'),\n(20, 9, 'Sacoche', 'Cuir', 510, '2024-10-05', 'livree');",
+      "questions": [
+        "1. Regroupe les commandes par client_id.",
+        "2. Affiche, dans cet ordre, le client_id puis son nombre de commandes.",
+        "3. Garde seulement les clients qui ont au moins 3 commandes (le filtre porte sur le groupe : HAVING).",
+        "4. Trie par client_id croissant."
+      ],
+      "expected": "Deux colonnes (client_id, nombre de commandes) : seulement les clients qui ont 3 commandes ou plus, par client_id croissant.",
+      "solution": [
+        {
+          "name": "requete.sql",
+          "content": "SELECT client_id, COUNT(*) AS nb_commandes\nFROM commandes\nGROUP BY client_id\nHAVING COUNT(*) >= 3\nORDER BY client_id;"
+        }
+      ],
+      "checks": [
+        {
+          "type": "sql-rows",
+          "rows": [
+            [
+              1,
+              4
+            ],
+            [
+              2,
+              4
+            ],
+            [
+              9,
+              3
+            ]
+          ],
+          "ordered": true,
+          "label": "La requête renvoie les bonnes lignes, dans le bon ordre"
+        },
+        {
+          "type": "source",
+          "file": "requete.sql",
+          "pattern": "\\bHAVING\\b",
+          "label": "Les groupes sont filtrés avec HAVING"
+        }
+      ],
+      "errorHints": [
+        "sql",
+        "syntax",
+        "logic"
+      ],
+      "points": 4
+    },
+    {
+      "title": "Le rapport annuel 2024",
+      "context": "Tu fais ton stage chez « Dar Sanaa », une boutique en ligne de produits faits main marocains, basée à Fès. Sa base a deux tables : clients (id, nom, ville, date_inscription) et commandes (id, client_id, produit, categorie, montant en DH, date_commande au format AAAA-MM-JJ, statut : 'livree', 'en_attente' ou 'annulee'). La base est affichée à côté : lis-la avant d'écrire ta requête. Pour le rapport de fin d'année, la gérante veut les catégories où le panier moyen de 2024 dépasse 200 DH, sans compter les commandes annulées.",
+      "difficulty": 5,
+      "competencies": [
+        "C6N1"
+      ],
+      "notions": [
+        "BETWEEN",
+        "<> (différent)",
+        "ROUND(AVG())",
+        "HAVING sur une moyenne"
+      ],
+      "skills": [
+        "sql"
+      ],
+      "runtime": "sql",
+      "files": [
+        {
+          "name": "requete.sql",
+          "lang": "sql",
+          "starter": "-- Situation 8 : Le rapport annuel 2024\n-- Écris ta requête ici (une seule requête SELECT), puis exécute-la et regarde le résultat.\n\n"
+        }
+      ],
+      "schema": "CREATE TABLE clients (\n  id INTEGER PRIMARY KEY,\n  nom TEXT NOT NULL,\n  ville TEXT NOT NULL,\n  date_inscription TEXT NOT NULL\n);\n\nCREATE TABLE commandes (\n  id INTEGER PRIMARY KEY,\n  client_id INTEGER NOT NULL REFERENCES clients(id),\n  produit TEXT NOT NULL,\n  categorie TEXT NOT NULL,\n  montant INTEGER NOT NULL,\n  date_commande TEXT NOT NULL,\n  statut TEXT NOT NULL\n);\n\nINSERT INTO clients (id, nom, ville, date_inscription) VALUES\n(1, 'Amina Benali', 'Fes', '2023-11-04'),\n(2, 'Youssef El Idrissi', 'Casablanca', '2024-01-15'),\n(3, 'Salma Ouazzani', 'Fes', '2024-02-20'),\n(4, 'Karim Tazi', 'Rabat', '2023-09-30'),\n(5, 'Nadia Chraibi', 'Casablanca', '2024-03-12'),\n(6, 'Omar Bennani', 'Marrakech', '2024-05-08'),\n(7, 'Hiba Alaoui', 'Fes', '2024-06-01'),\n(8, 'Mehdi Saidi', 'Tanger', '2023-12-19'),\n(9, 'Imane Fassi', 'Casablanca', '2024-07-22'),\n(10, 'Hamza Berrada', 'Rabat', '2024-08-03');\n\nINSERT INTO commandes (id, client_id, produit, categorie, montant, date_commande, statut) VALUES\n(1, 1, 'Tajine décoré', 'Poterie', 180, '2024-01-10', 'livree'),\n(2, 2, 'Tapis berbère', 'Tapis', 1200, '2024-01-22', 'livree'),\n(3, 1, 'Babouches', 'Cuir', 250, '2024-02-05', 'livree'),\n(4, 3, 'Huile d''argan 250 ml', 'Argan', 95, '2024-02-14', 'livree'),\n(5, 5, 'Pouf en cuir', 'Cuir', 420, '2024-03-01', 'en_attente'),\n(6, 2, 'Plat à couscous', 'Poterie', 210, '2024-03-09', 'livree'),\n(7, 4, 'Kilim', 'Tapis', 850, '2023-12-28', 'livree'),\n(8, 6, 'Savon noir', 'Argan', 60, '2024-04-11', 'annulee'),\n(9, 1, 'Sac en cuir', 'Cuir', 390, '2024-04-20', 'livree'),\n(10, 7, 'Vase émaillé', 'Poterie', 145, '2024-05-03', 'en_attente'),\n(11, 2, 'Coussin brodé', 'Tapis', 275, '2024-05-17', 'livree'),\n(12, 9, 'Huile d''argan 500 ml', 'Argan', 170, '2024-06-02', 'livree'),\n(13, 3, 'Ceinture en cuir', 'Cuir', 130, '2024-06-15', 'annulee'),\n(14, 5, 'Tapis Azilal', 'Tapis', 1500, '2024-07-04', 'livree'),\n(15, 8, 'Bol en terre cuite', 'Poterie', 75, '2023-11-30', 'livree'),\n(16, 1, 'Crème à l''argan', 'Argan', 120, '2024-08-08', 'livree'),\n(17, 9, 'Portefeuille', 'Cuir', 160, '2024-08-21', 'en_attente'),\n(18, 2, 'Lampe en poterie', 'Poterie', 330, '2024-09-02', 'livree'),\n(19, 6, 'Tapis de prière', 'Tapis', 640, '2024-09-18', 'annulee'),\n(20, 9, 'Sacoche', 'Cuir', 510, '2024-10-05', 'livree');",
+      "questions": [
+        "1. Garde les commandes passées en 2024 (date_commande entre '2024-01-01' et '2024-12-31') qui ne sont pas annulées (statut différent de 'annulee').",
+        "2. Pour chaque catégorie, calcule le nombre de commandes et le montant moyen arrondi à 2 décimales : ROUND(AVG(montant), 2).",
+        "3. Affiche, dans cet ordre, la categorie, le nombre de commandes puis le montant moyen.",
+        "4. Garde seulement les catégories dont le montant moyen est strictement supérieur à 200.",
+        "5. Trie par montant moyen décroissant."
+      ],
+      "expected": "Trois colonnes (categorie, nombre de commandes, montant moyen arrondi), seulement les catégories au panier moyen de plus de 200 DH en 2024 (hors annulées), la plus haute en premier.",
+      "solution": [
+        {
+          "name": "requete.sql",
+          "content": "SELECT categorie, COUNT(*) AS nb_commandes, ROUND(AVG(montant), 2) AS panier_moyen\nFROM commandes\nWHERE date_commande BETWEEN '2024-01-01' AND '2024-12-31'\n  AND statut <> 'annulee'\nGROUP BY categorie\nHAVING AVG(montant) > 200\nORDER BY panier_moyen DESC;"
+        }
+      ],
+      "checks": [
+        {
+          "type": "sql-rows",
+          "rows": [
+            [
+              "Tapis",
+              3,
+              991.67
+            ],
+            [
+              "Cuir",
+              5,
+              346
+            ],
+            [
+              "Poterie",
+              4,
+              216.25
+            ]
+          ],
+          "ordered": true,
+          "label": "La requête renvoie les bonnes lignes, dans le bon ordre"
+        },
+        {
+          "type": "source",
+          "file": "requete.sql",
+          "pattern": "\\bWHERE\\b",
+          "label": "Les commandes sont filtrées avec WHERE"
+        },
+        {
+          "type": "source",
+          "file": "requete.sql",
+          "pattern": "\\bHAVING\\b",
+          "label": "Les catégories sont filtrées avec HAVING"
+        },
+        {
+          "type": "source",
+          "file": "requete.sql",
+          "pattern": "AVG\\s*\\(",
+          "label": "La moyenne est calculée avec AVG"
+        }
+      ],
+      "errorHints": [
+        "sql",
+        "syntax",
+        "logic"
+      ],
+      "points": 5
+    }
+  ],
+  "qcm": [
+    {
+      "question": "Dans la situation 3, on veut les commandes livrées de plus de 300 DH. Quelle clause WHERE est juste ?",
+      "choices": [
+        "WHERE statut = 'livree' OR montant > 300",
+        "WHERE statut = 'livree' AND WHERE montant > 300",
+        "WHERE statut = 'livree' AND montant > 300",
+        "WHERE statut = 'livree', montant > 300"
+      ],
+      "correct": 2,
+      "notion": "WHERE avec AND",
+      "competencies": [
+        "C6N1"
+      ],
+      "skills": [
+        "sql"
+      ],
+      "points": 1
+    },
+    {
+      "question": "Dans la situation 5, quelle requête donne le nombre de clients de chaque ville ?",
+      "choices": [
+        "SELECT ville, COUNT(*) FROM clients ORDER BY ville;",
+        "SELECT ville, COUNT(*) FROM clients GROUP BY ville;",
+        "SELECT ville, COUNT(*) FROM clients GROUP BY COUNT(*);",
+        "SELECT ville, SUM(*) FROM clients GROUP BY ville;"
+      ],
+      "correct": 1,
+      "notion": "GROUP BY et COUNT",
+      "competencies": [
+        "C6N1"
+      ],
+      "skills": [
+        "sql"
+      ],
+      "points": 1
+    },
+    {
+      "question": "Dans la situation 7, pourquoi écrit-on HAVING COUNT(*) >= 3 et pas WHERE COUNT(*) >= 3 ?",
+      "choices": [
+        "WHERE filtre les lignes avant le regroupement : il ne peut pas utiliser COUNT(*)",
+        "WHERE filtre les groupes après le regroupement : il est juste plus lent",
+        "HAVING filtre les lignes avant le regroupement : il doit venir avant GROUP BY",
+        "WHERE filtre les lignes après le regroupement : il ignore les groupes"
+      ],
+      "correct": 0,
+      "notion": "WHERE ou HAVING",
+      "competencies": [
+        "C6N1"
+      ],
+      "skills": [
+        "sql"
+      ],
+      "points": 1
+    },
+    {
+      "question": "Dans la situation 2, on écrit ORDER BY montant sans ASC ni DESC. Dans quel ordre sortent les tapis ?",
+      "code": "SELECT produit, montant\nFROM commandes\nWHERE categorie = 'Tapis'\nORDER BY montant;",
+      "choices": [
+        "Du plus cher au moins cher",
+        "Dans l'ordre de leur id",
+        "Dans l'ordre où ils ont été insérés",
+        "Du moins cher au plus cher"
+      ],
+      "correct": 3,
+      "notion": "ORDER BY ASC par défaut",
+      "competencies": [
+        "C6N1"
+      ],
+      "skills": [
+        "sql"
+      ],
+      "points": 1
+    },
+    {
+      "question": "Dans la situation 8, dans quel ordre la base traite-t-elle les clauses de la requête ?",
+      "choices": [
+        "SELECT → FROM → WHERE → GROUP BY → HAVING → ORDER BY",
+        "FROM → GROUP BY → WHERE → HAVING → SELECT → ORDER BY",
+        "FROM → WHERE → GROUP BY → HAVING → SELECT → ORDER BY",
+        "FROM → WHERE → HAVING → GROUP BY → SELECT → ORDER BY"
+      ],
+      "correct": 2,
+      "notion": "ordre d'exécution SQL",
+      "competencies": [
+        "C6N1"
+      ],
+      "skills": [
+        "sql"
+      ],
+      "points": 1
+    }
+  ]
+}

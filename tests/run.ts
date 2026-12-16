@@ -52,7 +52,7 @@ import { contribution as memberContribution, memberLevel, memberLevelOf, memberL
 import { pickFiles, taskChecks, taskFallback, taskTarget } from "../src/shared/review/task.ts";
 import { cleanWorkshop, renderWorkshop, slotOf, slotTaken, validateWorkshop, workshopTimingErrors } from "../src/shared/activities.ts";
 import { checkUrl, matchNames, toSign } from "../src/shared/intranet.ts";
-import { matchNames as sheetMatch, findTabs, sheetIdOf, weekKey, sheetCron } from "../src/shared/gsheet.ts";
+import { matchNames as sheetMatch, findTabs, sheetIdOf, weekKey, sheetCron, exerciseList } from "../src/shared/gsheet.ts";
 import * as M from "../src/shared/mises.ts";
 import { MONACO_VERSION, changeEntries } from "../src/bot/codeeditor.ts";
 
@@ -3247,6 +3247,9 @@ section("assessments: links, shuffled papers, full screen lock, teacher lets bac
   row = q1("SELECT * FROM assessment_takers WHERE assessment_id = ? AND discord_id = ?", aid, U.alice.id);
   const grades = JSON.parse(row.grades || "{}");
   check(row.status === "graded" && grades[mcq.id].verdict === "correct" && grades[code.id].score === 100 && row.score > 60, "graded: multiple choice at once, code and explanation by AI");
+  const bilanIn = ai.bilanUsers.at(-1) || "";
+  check(row.summary === "Bon niveau.\nPoints forts : Tu maîtrises les sélecteurs (S1, Q1).\nErreurs : S2 : le clic n'est pas géré.\nÀ retravailler en priorité : addEventListener ; l'objet event\nConseil : Refais S2 avec un écouteur sur le bouton."
+    && bilanIn.includes(`Score global : ${row.score} %`) && bilanIn.includes("(QCM, ") && bilanIn.includes("Juste : ") && !bilanIn.includes("margin dehors"), `the AI bilan: detailed, one line per part, from the whole paper's grades (the QCM too), never the answers (${row.summary})`);
   const ovr = await api("PUT", `/api/assessments/${aid}/grade`, { g: G, taker: row.id, qid: expl.id, verdict: "correct", comment: "Parfait" });
   check(ovr.data.takers.find((t: any) => t.discord_id === U.alice.id).grades[expl.id].teacher === true && q1("SELECT score FROM assessment_takers WHERE id = ?", row.id).score === 100, "teacher changes a grade");
   check((await quiz(U.alice.id, "results")).data.ready === false, "the correction stays hidden until the teacher sends the results");
@@ -4953,8 +4956,8 @@ section("assessments: graded by objectives, in lots that resume after an AI fail
     const r3 = q("SELECT * FROM assessment_takers WHERE assessment_id = ? ORDER BY id", aid3);
     const g3 = Object.values(JSON.parse(r3[0].grades)) as any[];
     check(r3[0].status === "graded" && g3.length === 3 && g3.every((x) => x.score === 100 && !x.pending), "the AI's answer was cut after one question: the second is asked again alone, nothing is left ungraded");
-    check(calls[0] === 2, "the answer that is the expected one is graded with no AI call (2 calls: the paper + the cut question)");
-    check(r3[1].status === "graded" && calls[1] === 0, "another student with the same answers: graded from the first one's grades, no AI call at all");
+    check(calls[0] === 3, `the answer that is the expected one is graded with no AI call (2 calls: the paper + the cut question; then its bilan) (${calls[0]})`);
+    check(r3[1].status === "graded" && calls[1] === 0 && r3[1].summary === r3[0].summary && r3[0].summary.includes("\n"), "another student with the same answers: graded from the first one's grades, the same bilan, no AI call at all");
   }
   // Carol's debrief of the linked brief is finalized: her grade doesn't move anymore
   run1(`INSERT INTO briefs (guild_id, title, status, data, created_at) VALUES (?, 'Obj brief', 'assigned', '{}', ?)`, G, clock.now());
@@ -7355,6 +7358,8 @@ section("google sheet: the Suivi Formateur filled by ClassBot (levels per sprint
   check(T.niveau === "Niveau technique" && T.suivi === "Suivi et Validation Classe" && T.plan === "Plan daction  Retro", "the tabs found by their names (Suivi fil rouge never)");
   check(sheetIdOf("https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit#gid=0") === "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789", "the sheet's id from its link");
   check(weekKey(Date.UTC(2026, 10, 2, 6)) === "2026-10-26" && weekKey(Date.UTC(2026, 10, 2, 9)) === "2026-11-02", "the week starts on Monday 08:00");
+  const exl = exerciseList([{ kind: "lesson", title: "📘 Partie 1" }, { kind: "mcq", title: "📖 Doc 1 : les sélecteurs" }, { kind: "brief", title: "🧪 Lab guidé : Mes dépenses (sans IA)" }, { kind: "code", title: "3. ✏️ Écrire ✅ une boucle 🔁" }] as any);
+  check(exl === "Exercices :\n1. Doc 1 : les sélecteurs (QCM)\n2. Lab guidé : Mes dépenses (sans IA) (Mini-projet)\n3. Écrire une boucle (Code)", `the exercises under « Actions »: their titles without icons nor numbers, the course's parts aside (${JSON.stringify(exl)})`);
 
   // a service account key (a real RSA key) and a fake Google
   const kp = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
@@ -7364,6 +7369,7 @@ section("google sheet: the Suivi Formateur filled by ClassBot (levels per sprint
   const SID = "1SheetIdForTheTestsXXXXXXXXXXXXXXXX";
   const cells: Record<string, Record<string, any>> = { "Niveau technique": { A3: "Durand Alice", A4: "BOB martin", A5: "DUPONT carol", A6: "Inconnu Total", G3: "Bon", C3: 9 }, "Suivi et Validation Classe": {}, "Suivi fil rouge": { A4: "x" }, "Plan daction  Retro": {} };
   const calls: string[] = [];
+  const fmts: any[][] = [];   // each fill's colours and layout (spreadsheets.batchUpdate)
   const valid: Record<string, Record<string, string[]>> = {};
   let tokens = 0, badSig = 0;
   const col = (c: string) => c.charCodeAt(0) - 65, colName = (i: number) => String.fromCharCode(65 + i);
@@ -7382,7 +7388,7 @@ section("google sheet: the Suivi Formateur filled by ClassBot (levels per sprint
     const rest = decodeURIComponent(url.pathname.slice(`/v4/spreadsheets/${SID}`.length));
     // a cell's dropdown (data validation)
     if (!rest && url.searchParams.get("ranges")) { const p = parse(url.searchParams.get("ranges")!); const dv = valid[p.tab]?.[`${colName(p.c0)}${p.r0}`]; return Response.json({ sheets: [{ data: [{ rowData: dv ? [{ values: [{ dataValidation: { condition: { type: "ONE_OF_LIST", values: dv.map((x) => ({ userEnteredValue: x })) } } }] }] : [] }] }] }); }
-    if (!rest) return Response.json({ properties: { title: "Suivi_Formateur_TEST" }, sheets: Object.keys(cells).map((t) => ({ properties: { title: t } })) });
+    if (!rest) return Response.json({ properties: { title: "Suivi_Formateur_TEST" }, sheets: Object.keys(cells).map((t, i) => ({ properties: { title: t, sheetId: 100 + i } })) });
     if (rest.startsWith("/values/") && method === "GET") {
       const p = parse(rest.slice(8)), out: any[] = [];
       if (p.r1 > p.r0 && p.c1 > p.c0) {   // a block: rows of cells
@@ -7402,6 +7408,7 @@ section("google sheet: the Suivi Formateur filled by ClassBot (levels per sprint
       for (const d of b.data) { const p = parse(d.range); d.values.forEach((row: any[], i: number) => row.forEach((v, j) => { if (v !== null) cells[p.tab][`${colName(p.c0 + j)}${p.r0 + i}`] = v; })); }
       return Response.json({});
     }
+    if (rest === ":batchUpdate") { fmts.push(b.requests); return Response.json({}); }
     if (rest === "/values:batchClear") { for (const r of b.ranges) { const p = parse(r); for (let i = p.r0; i <= p.r1; i++) for (let j = p.c0; j <= p.c1; j++) delete cells[p.tab][`${colName(j)}${i}`]; } return Response.json({}); }
     return Response.json({ error: { message: "unknown" } }, { status: 400 });
   };
@@ -7417,6 +7424,7 @@ section("google sheet: the Suivi Formateur filled by ClassBot (levels per sprint
     check(no.status === 400 && /share it with classbot@p\.iam\.gserviceaccount\.com as Editor/.test(no.data.error), `a sheet not shared: says to share it with the account's email (${no.data.error})`);
     V = await api("PUT", `/api/settings/gsheet`, { g: G, url: `https://docs.google.com/spreadsheets/d/${SID}/edit#gid=0` });
     check(V.status === 200 && V.data.sheet?.id === SID && V.data.tabs.tabs.plan === "Plan daction  Retro" && V.data.auto === true, "the sheet linked: its tabs found, filled by itself by default");
+    check(V.data.parts?.plan === true && V.data.parts.niveau === false && V.data.parts.suivi === false, `…only its Plan d'action tab at first (${JSON.stringify(V.data.parts)})`);
 
     // the data: an intranet name for Carol, levels, a brief of sprint 1 debriefed for Alice only, a plan sent to Bob
     run1("INSERT OR REPLACE INTO intranet_links (guild_id, discord_id, learner_id, learner_name, by, at) VALUES (?, ?, 4242, 'Carol Dupont', 'you', ?)", G, U.carol.id, clock.now());
@@ -7437,6 +7445,15 @@ section("google sheet: the Suivi Formateur filled by ClassBot (levels per sprint
       steps: [{ id: "aaaa", kind: "code", title: "Une page en flex", notion: "Flexbox" }, { id: "bbbb", kind: "answer", title: "", notion: "Git" }] };
     run1("INSERT OR REPLACE INTO app_settings (k, v, updated_at) VALUES (?, ?, ?)", `wplan:${G}:9901`, JSON.stringify(plan), clock.now());
     run1("INSERT OR REPLACE INTO app_settings (k, v, updated_at) VALUES (?, ?, ?)", `wplan:${G}:9902`, JSON.stringify({ ...plan, id: 9902, status: "draft" }), clock.now());
+    // plans the sheet leaves out: Alice is excellent; the class's own plan; a copy sent to the whole class; and, sent before
+    // that mark, the same actions sent to every student
+    const other = (id: number, sid: string, x: object = {}) => run1("INSERT OR REPLACE INTO app_settings (k, v, updated_at) VALUES (?, ?, ?)", `wplan:${G}:${id}`,
+      JSON.stringify({ ...plan, id, sid, name: sid, title: `Plan ${id}`, steps: [{ id: "zzzz", kind: "mcq", title: `QCM ${id}`, notion: "DOM" }], ...x }), clock.now());
+    other(9903, U.alice.id);
+    other(9904, "class", { name: "La classe" });
+    other(9905, U.carol.id, { cls: true });
+    const everyone = (await api("GET", `/api/settings/gsheet/names?g=${G}`)).data.students.map((s: any) => s.id);
+    everyone.forEach((sid: string, i: number) => other(9910 + i, sid, { title: `Plan pour ${sid}`, steps: [{ id: "yyyy", kind: "code", title: "Une liste", notion: "map" }] }));
 
     // the sprint has to be over for its levels to be written
     const ahead = Math.max(0, Math.ceil((Date.parse(sp.end + "T23:00:00Z") - Date.now()) / 1000) + 86400 * 2);
@@ -7445,8 +7462,25 @@ section("google sheet: the Suivi Formateur filled by ClassBot (levels per sprint
     const who = (n: string) => N.data.rows.find((r: any) => r.name === n)?.uid;
     check(N.status === 200 && who("Durand Alice") === U.alice.id && who("BOB martin") === U.bob.id && who("DUPONT carol") === U.carol.id && who("Inconnu Total") === "" && N.data.students.every((s: any) => s.id !== U.prof.id),
       `the names of the sheet matched to the students (Discord name, intranet name); the teacher isn't one (${JSON.stringify(N.data.rows)})`);
+    // at first, only the Plan d'action tab: Niveau technique and Suivi et Validation stay as they are
+    const nt0 = JSON.stringify(cells["Niveau technique"]);
+    const F0 = await api("POST", `/api/settings/gsheet/fill`, { g: G });
+    check(F0.data.result.ok && !F0.data.result.levels && !F0.data.result.briefs && JSON.stringify(cells["Niveau technique"]) === nt0 && !Object.keys(cells["Suivi et Validation Classe"]).length && cells["Plan daction  Retro"].B4 === "BOB martin",
+      `only the Plan d'action tab filled at first (${JSON.stringify(F0.data.result)})`);
+    check(F0.data.result.plans === 1 && F0.data.result.skipped?.level === 1 && F0.data.result.skipped.cls === 2 + everyone.length && !cells["Plan daction  Retro"].B5,
+      `…only the plans of the students who need one: not an excellent student's, not the class's, not a copy sent to the whole class, not the same actions sent to everyone (${JSON.stringify(F0.data.result.skipped)})`);
+    await api("PUT", `/api/settings/gsheet`, { g: G, parts: { niveau: true, suivi: true, plan: true } });
+    check((await api("GET", `/api/settings/gsheet?g=${G}`)).data.parts.niveau === true, "the teacher can choose the other tabs too");
     const F = await api("POST", `/api/settings/gsheet/fill`, { g: G });
+    // « Actions »: what the plan asks, summed up, then its exercises one per line
+    const EX1 = ai.planSum + "\n\nExercices :\n1. Une page en flex (Code)\n2. Git (Question)";
     const NT = cells["Niveau technique"], SU = cells["Suivi et Validation Classe"], PL = cells["Plan daction  Retro"];
+    // the colour ClassBot gave a cell in the last fill (row and column from 0), as #rrggbb (null: none)
+    const bg = (r: number, c: number) => {
+      const q = [...(fmts[fmts.length - 1] || [])].reverse().find((x) => x.repeatCell?.fields === "userEnteredFormat.backgroundColor" && x.repeatCell.range.startRowIndex === r && x.repeatCell.range.endRowIndex === r + 1 && x.repeatCell.range.startColumnIndex === c && x.repeatCell.range.sheetId === 103);
+      const k = q?.repeatCell.cell.userEnteredFormat?.backgroundColor;
+      return q === undefined ? undefined : k ? "#" + [k.red, k.green, k.blue].map((v: number) => Math.round(v * 255).toString(16).padStart(2, "0")).join("") : null;
+    };
     const c = colName(6 + sp.n - 1), top = 2 + 3 * (sp.n - 1);
     check(F.status === 200 && F.data.result.ok, `filled (${JSON.stringify(F.data.result)})`);
     check(NT[`${c}3`] === "Excellent(e)" && NT[`${c}4`] === "Critique" && NT.C3 === 9 && NT.A3 === "Durand Alice", `Niveau technique: the teacher's level in S${sp.n}, over what was there; the other columns untouched (${NT[`${c}3`]} ${NT[`${c}4`]})`);
@@ -7454,7 +7488,7 @@ section("google sheet: the Suivi Formateur filled by ClassBot (levels per sprint
     const row = [0, 1, 2].map((k) => top + k).find((r) => SU[`B${r}`] === "'=Brief Sheet")!;
     check(!!row && SU[`C${row}`] === "2026-09-14" && SU[`D${row}`] === "2026-09-18", `Suivi: the brief (never read as a formula) with its start and end dates (${JSON.stringify(SU)})`);
     check(SU[`E${row}`] === "En cours" && !SU[`F${row}`] && SU[`G${top}`] !== "Oui", "…debriefing individuel « En cours » (one debrief of three): no collective debriefing nor retro yet");
-    check(PL.B3 === "Apprenant(e)" && PL.B4 === "BOB martin" && PL.C4 === "Critique" && PL.D4 === "Flexbox, Git" && PL.E4 === "2026-10-20" && PL.F4 === ai.planSum && PL.G4 === "2026-10-30" && !PL.B5 && !PL.H4 && !PL.I4,
+    check(PL.B3 === "Apprenant(e)" && PL.B4 === "BOB martin" && PL.C4 === "Critique" && PL.D4 === "Flexbox, Git" && PL.E4 === "2026-10-20" && PL.F4 === EX1 && PL.G4 === "2026-10-30" && !PL.B5 && !PL.H4 && !PL.I4,
       `Plan d'action (no titles: the old layout B…G): the plan sent (not the draft): the student as in the sheet, level, difficulties, start, what it asks summed up, end (${JSON.stringify(PL)})`);
     check(JSON.parse(q1("SELECT v FROM app_settings WHERE k = ?", `wplan:${G}:9901`).v).sumup?.by === "ai", "…the summary is kept with the plan (made once)");
     // the new columns: found by their titles (row 3), Feedback and Résultat (its dropdown's words)
@@ -7462,8 +7496,11 @@ section("google sheet: the Suivi Formateur filled by ClassBot (levels per sprint
     valid["Plan daction  Retro"] = { I4: ["✅ Réalisé", "🟠 Partiellement", "❌ Non réalisé"] };
     const aiN = ai.users.length;
     await api("POST", `/api/settings/gsheet/fill`, { g: G });
-    check(ai.users.length === aiN && PL.F4 === ai.planSum, "the summary isn't asked again while the actions don't change");
+    check(ai.users.length === aiN && PL.F4 === EX1, "the summary isn't asked again while the actions don't change");
     check(PL.B3 === "Apprenant(e)" && PL.B4 === "BOB martin" && PL.H4 === "écrit à la main" && PL.I4 === "❌ Non réalisé", `past its end, nothing done: « not done » in the list's own words; no feedback in ClassBot: what's typed in the sheet stays (${PL.H4} ${PL.I4})`);
+    check(PL.J3 === "Avancement" && PL.J4 === "0/2 exercices faits (0 %)\nCode 0/1 · Questions 0/1", `…the list only takes its words: how far they are goes in an « Avancement » column, made next to the others (${JSON.stringify([PL.J3, PL.J4])})`);
+    check(bg(3, 8) === "#f4cccc" && bg(3, 9) === "#f4cccc" && bg(3, 2) === "#f4cccc" && fmts[fmts.length - 1].some((x) => x.repeatCell?.cell?.userEnteredFormat?.wrapStrategy === "WRAP" && x.repeatCell.range.startRowIndex === 3),
+      `…in colour: not done in red, the critique level in red, the text wrapped (${bg(3, 8)} ${bg(3, 9)} ${bg(3, 2)})`);
     const { savePlanEdits: spe } = await import("../src/shared/workplan.ts");
     const gRow = await getGuild(env, G);
     await spe(env, gRow!, 9901, { feedback: "Bon début, Git à revoir." });
@@ -7472,20 +7509,39 @@ section("google sheet: the Suivi Formateur filled by ClassBot (levels per sprint
     run1("UPDATE app_settings SET v = ? WHERE k = ?", JSON.stringify(pl), `wplan:${G}:9901`);
     await api("POST", `/api/settings/gsheet/fill`, { g: G });
     check(PL.H4 === "Bon début, Git à revoir." && PL.I4 === "🟠 Partiellement", `the teacher's feedback; one action of two done: « partly » (${PL.H4} ${PL.I4})`);
+    check(PL.J4 === "1/2 exercices faits (50 %)\nCode 1/1 · Questions 0/1" && bg(3, 8) === "#fce5cd", `…1 of 2 exercises done, in orange (${PL.J4} ${bg(3, 8)})`);
     pl.steps[1].review = { ok: true, comment: "", at: clock.now() }; pl.feedback = "Bon début, Git à revoir."; pl.steps.push({ id: "cccc", kind: "brief", title: "Un portfolio", notion: "Flexbox", brief: { context: "", tasks: ["Une grille"], deliverable: "", hours: 3 }, review: { ok: true, comment: "", at: 1 } });
     run1("UPDATE app_settings SET v = ? WHERE k = ?", JSON.stringify(pl), `wplan:${G}:9901`);
     ai.planSumDown = true;
     await api("POST", `/api/settings/gsheet/fill`, { g: G });
     ai.planSumDown = false;
-    check(PL.I4 === "✅ Réalisé", "every action done: « done »");
-    check(PL.F4 === "À faire : 1 exercice de code (Flexbox : Une page en flex) ; 1 question (Git) ; 1 mini-projet (« Un portfolio » (≈ 3 h))." , `its actions changed and the AI is down: summed up without it (${PL.F4})`);
+    check(PL.I4 === "✅ Réalisé" && PL.J4 === "3/3 exercices faits (100 %)\nCode 1/1 · Questions 1/1 · Mini-projet 1/1" && bg(3, 8) === "#d9ead3", `every action done: « done », in green (${PL.J4} ${bg(3, 8)})`);
+    check(PL.F4 === "À faire : 1 exercice de code (Flexbox : Une page en flex) ; 1 question (Git) ; 1 mini-projet (« Un portfolio » (≈ 3 h)).\n\nExercices :\n1. Une page en flex (Code)\n2. Git (Question)\n3. Un portfolio (Mini-projet)", `its actions changed and the AI is down: summed up without it (${PL.F4})`);
     // a Google Sheets table: the titles in row 1 (Resultat before Feedback), ClassBot's old « Apprenant(e) » in B3
     for (const k of ["C3", "D3", "E3", "F3", "G3", "H3", "I3"]) delete PL[k];
     Object.assign(PL, { B1: "Nom", C1: "Niveau", D1: "Difficultés", E1: "Date de début d'action", F1: "Actions", G1: "Date de fin d'action", H1: "Resultat", I1: "Feedback", B3: "Apprenant(e)", H4: "", I4: "" });
     valid["Plan daction  Retro"] = {};
     await api("POST", `/api/settings/gsheet/fill`, { g: G });
-    check(PL.B4 === "BOB martin" && PL.E4 === "2026-10-20" && PL.F4 && PL.G4 === "2026-10-30" && PL.H4 === "Fait" && PL.I4 === "Bon début, Git à revoir." && !PL.B3,
+    check(PL.B4 === "BOB martin" && PL.E4 === "2026-10-20" && PL.F4 && PL.G4 === "2026-10-30" && PL.I4 === "Bon début, Git à revoir." && !PL.B3,
       `titles in row 1 (a table): found there, Resultat and Feedback filled; the old « Apprenant(e) » of B3 removed (${JSON.stringify(PL)})`);
+    check(PL.H4 === "Fait · 3/3 exercices faits (100 %)\nCode 1/1 · Questions 1/1 · Mini-projet 1/1" && bg(3, 7) === "#d9ead3", `…a Résultat without a list: the result AND how many exercises are done (${JSON.stringify(PL.H4)})`);
+    // a plan with no diagnosis (a copy): its lacunes deduced from its actions by the AI, once, then kept with the plan
+    const pl2 = JSON.parse(q1("SELECT v FROM app_settings WHERE k = ?", `wplan:${G}:9901`).v);
+    pl2.diag = null;
+    run1("UPDATE app_settings SET v = ? WHERE k = ?", JSON.stringify(pl2), `wplan:${G}:9901`);
+    const asked = ai.planLacAsked;
+    await api("POST", `/api/settings/gsheet/fill`, { g: G });
+    check(PL.D4 === "Sélection d'éléments du DOM, Gestion des événements" && ai.planLacAsked === asked + 1, `no diagnosis: the lacunes deduced from the plan's actions, on one line (${PL.D4})`);
+    await api("POST", `/api/settings/gsheet/fill`, { g: G });
+    check(ai.planLacAsked === asked + 1 && JSON.parse(q1("SELECT v FROM app_settings WHERE k = ?", `wplan:${G}:9901`).v).lacsum?.by === "ai", "…asked once: kept with the plan while its actions don't change");
+    // sent to every student: a plan for the whole class, left out of the sheet (and its copies too)
+    const { copyPlan: cpl } = await import("../src/shared/workplan.ts");
+    const cp = await cpl(env, gRow!, 9901, [U.carol.id], { all: true });
+    const copy = JSON.parse(q1("SELECT v FROM app_settings WHERE k = ?", `wplan:${G}:${cp[0].id}`).v);
+    check(copy.cls === true && JSON.parse(q1("SELECT v FROM app_settings WHERE k = ?", `wplan:${G}:9901`).v).cls === true, "a plan sent to every student is marked « for the whole class », the plan it comes from too");
+    const F2 = await api("POST", `/api/settings/gsheet/fill`, { g: G });
+    check(F2.data.result.plans === 0 && !PL.B4 && !PL.H4, `…and no longer in the sheet (${JSON.stringify(F2.data.result.skipped)})`);
+    run1("DELETE FROM app_settings WHERE k = ?", `wplan:${G}:${cp[0].id}`);
     delete valid["Plan daction  Retro"];
     check(!calls.some((x) => x.includes("fil")) && Object.keys(cells["Suivi fil rouge"]).length === 1, "Suivi fil rouge never touched");
     // every debrief finalized: Oui, and the collective debriefing and the retro too
@@ -8055,12 +8111,28 @@ section("mises en situation: from the week to Claude's JSON, launched by DM, the
   const res = cl.data.takers.find((t: any) => t.discord_id === U.alice.id);
   check(res.items.m1.score === 100 && res.items.m2.score === 0 && res.items.q1.score === 100 && res.items.q2.score === 0 && res.toGrade === 0, "Alice: S1 100 (checks passed), S2 0 (checks failed), QCM right / wrong");
   check(q("SELECT * FROM competency_results WHERE source = 'mise' AND ref = ? AND discord_id = ?", mid, U.alice.id).length === 2, "her results go to her competencies (C3, C4)");
+  const sm = await api("POST", `/api/mises/${mid}/summaries`, { g: G });
+  const sm1 = (await api("GET", `/api/mises/${mid}?g=${G}`)).data.takers.find((t: any) => t.discord_id === U.alice.id);
+  const mIn = ai.bilanUsers.filter((u) => u.includes("### S1 «") && u.includes("Vérifications échouées")).at(-1) || "";   // Alice's (Bob handed in nothing)
+  check(sm.status === 200 && sm.data.left === 0 && sm1.summary.startsWith("Bon niveau.\nPoints forts : ") && !sm1.summaryOld && mIn.includes("Vérifications échouées") && mIn.includes("### Q2 (QCM") && !mIn.includes("querySelector("),
+    `✨ the AI summary of each handed-in paper, from the checks and the QCM, never the code (${JSON.stringify(sm.data)})`);
+  const n0 = ai.bilanAsked;
+  check((await api("POST", `/api/mises/${mid}/summaries`, { g: G })).data.done === 0 && ai.bilanAsked === n0, "…written once: nothing again while the results don't change");
   await api("PUT", `/api/mises/${mid}/grade`, { g: G, taker: A.id, item: "m2", score: 50, comment: "en partie" });
   const after = (await api("GET", `/api/mises/${mid}?g=${G}`)).data.takers.find((t: any) => t.discord_id === U.alice.id);
   check(after.items.m2.score === 50 && after.items.m2.teacher && after.score > res.score, "the teacher changes a grade: the score follows");
+  check(after.summaryOld === true && after.summary, "…and the AI summary shows the results changed since it was written");
   const dm0 = discordCalls.length;
   const sent = await api("POST", `/api/mises/${mid}/results`, { g: G });
   check(sent.data.sent === 2 && discordCalls.slice(dm0).filter((x) => JSON.stringify(x.body ?? {}).includes("🧪 Tifawin")).length === 2, "results sent by DM only when the teacher clicks " + JSON.stringify(sent.data));
+  check(discordCalls.slice(dm0).some((x) => JSON.stringify(x.body ?? {}).includes("Points forts : ")), "…with their AI summary when the teacher wrote no comment");
+  const one1 = await api("POST", `/api/mises/${mid}/summaries`, { g: G, taker: A.id });
+  const det2 = (await api("GET", `/api/mises/${mid}/taker/${A.id}?g=${G}`)).data;
+  check(one1.status === 200 && det2.summary && !det2.summaryOld && det2.defaultComment === det2.summary && (ai.bilanUsers.at(-1) || "").includes("en partie"), "↻ one learner's summary written again, with the teacher's grade and comment");
+  ai.bilanDown = true;
+  const badSum = await api("POST", `/api/mises/${mid}/summaries`, { g: G, taker: A.id });
+  ai.bilanDown = false;
+  check(badSum.status === 503 && (await api("GET", `/api/mises/${mid}/taker/${A.id}?g=${G}`)).data.summary === det2.summary, "…the AI's answer not usable: an error, the summary kept");
   const rcsv = await api("GET", `/api/mises/${mid}/results.csv?g=${G}`);
   check(String(rcsv.data).includes("Score %") && String(rcsv.data).includes("Bob"), "results as CSV");
   const list = await api("GET", `/api/mises?g=${G}`);
