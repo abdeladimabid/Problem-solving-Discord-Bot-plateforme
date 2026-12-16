@@ -12,7 +12,8 @@ function gsLast(l) {
   if (!l.ok) return `<div class="notice danger">❌ ${esc(fmtAgo(l.at))} (${esc(GS_WHY[l.why] || l.why)}): ${esc(l.error)}</div>`;
   const list = (t, a) => (a && a.length ? `<details class="gs-det"><summary>${t} <span class="pill">${a.length}</span></summary><p class="small">${a.map(esc).join(" · ")}</p></details>` : "");
   return `<div class="gs-last"><p>✅ Filled ${esc(fmtAgo(l.at))} <span class="muted small">· ${esc(GS_WHY[l.why] || l.why)}</span></p>
-    <div class="gs-counts"><span><b>${l.levels || 0}</b> sprint levels</span><span><b>${l.briefs || 0}</b> briefs</span><span><b>${l.plans || 0}</b> plans d'action</span></div>
+    <div class="gs-counts">${l.levels ? `<span><b>${l.levels}</b> sprint levels</span>` : ""}${l.briefs ? `<span><b>${l.briefs}</b> briefs</span>` : ""}<span><b>${l.plans || 0}</b> plans d'action</span></div>
+    ${l.skipped && (l.skipped.level || l.skipped.cls) ? `<p class="small muted">Left out: ${[l.skipped.level ? `<b>${l.skipped.level}</b> plan(s) of bon, moyen or excellent students` : "", l.skipped.cls ? `<b>${l.skipped.cls}</b> plan(s) given to the whole class` : ""].filter(Boolean).join(" · ")}</p>` : ""}
     ${(l.warn || []).map((w) => `<p class="small gh-warn">⚠️ ${esc(w)}</p>`).join("")}
     ${list("Names of the sheet with no student", l.unmatched)}${list("Students not in the sheet", l.missing)}</div>`;
 }
@@ -54,12 +55,13 @@ async function gsheetSettings(root, d = null) {
     </div>
 
     ${d.sheet ? `<div class="panel set-card"><h3>3 · Fill</h3>
-      <ul class="gs-what small">
-        <li><b>Niveau technique</b>: each student's level per sprint (S1…S8) once the sprint ended: your level, else the proposed one.</li>
-        <li><b>Suivi et Validation Classe</b>: per sprint, the briefs, their start and end dates, the individual debriefing (Non · En cours · Oui); collective debriefing and retro “Oui” once every debrief is finalized.</li>
-        <li><b>Plan d'action</b>: every plan sent: student, level, difficulties, start, actions, end.</li>
-        <li><b>Suivi fil rouge</b>: never touched. The other columns (scores, decision, Simplonline…) neither.</li>
-      </ul>
+      <p class="small muted" style="margin-top:0">The tabs ClassBot fills:</p>
+      <div class="gs-parts">
+        <label class="check"><input type="checkbox" data-gs-part="plan" ${d.parts?.plan ? "checked" : ""}> <span><b>Plan d'action</b>: the plans sent to <b>faible</b> and <b>critique</b> students (never bon, moyen or excellent; never a plan given to the whole class): student, level, difficulties, start, actions, end, feedback, and the result with how many exercises are done. In colour: green done, yellow in progress, orange partly done, red not done.</span></label>
+        <label class="check"><input type="checkbox" data-gs-part="niveau" ${d.parts?.niveau ? "checked" : ""}> <span><b>Niveau technique</b>: each student's level per sprint (S1…S8) once the sprint ended: your level, else the proposed one.</span></label>
+        <label class="check"><input type="checkbox" data-gs-part="suivi" ${d.parts?.suivi ? "checked" : ""}> <span><b>Suivi et Validation Classe</b>: per sprint, the briefs, their start and end dates, the individual debriefing (Non · En cours · Oui); collective debriefing and retro “Oui” once every debrief is finalized.</span></label>
+      </div>
+      <p class="small muted"><b>Suivi fil rouge</b>: never touched. The other columns (scores, decision, Simplonline…) neither.</p>
       <p class="small muted">ClassBot writes its values over what is in those cells; a cell it has nothing for is left as it is.</p>
       <div class="set-foot" style="justify-content:flex-start"><button class="btn primary" id="gs-fill">📗 Fill now</button></div>
       <div id="gs-last">${gsLast(d.last)}</div></div>
@@ -88,6 +90,13 @@ async function gsheetSettings(root, d = null) {
   if ($("#gs-unlink", root)) $("#gs-unlink", root).onclick = () => confirmDialog("Unlink this sheet?", "ClassBot stops filling it. What it already wrote stays in the sheet.", "Unlink",
     async () => again(await api("/settings/gsheet", { method: "PUT", body: { unlink: true } })), true);
   if ($("#gs-auto", root)) $("#gs-auto", root).onchange = async (e) => { await api("/settings/gsheet", { method: "PUT", body: { auto: e.target.checked } }); toast(e.target.checked ? "Filled by itself" : "Only when you click Fill now"); };
+  $$("[data-gs-part]", root).forEach((c) => c.onchange = async () => {
+    const parts = {};
+    $$("[data-gs-part]", root).forEach((x) => { parts[x.dataset.gsPart] = x.checked; });
+    if (!Object.values(parts).some(Boolean)) { c.checked = true; return toast("Keep at least one tab", true); }
+    await api("/settings/gsheet", { method: "PUT", body: { parts } });
+    toast("Saved: the next fill follows it");
+  });
   if ($("#gs-fill", root)) $("#gs-fill", root).onclick = (e) => busy(e.currentTarget, async () => {
     const r = await api("/settings/gsheet/fill", { method: "POST", body: {} });
     $("#gs-last", root).innerHTML = gsLast(r.result);

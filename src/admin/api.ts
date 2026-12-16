@@ -568,7 +568,7 @@ export async function handleApi(request: Request, env: Env, ctx: Ctx, user: { em
       if (m[2] === "guide" && method === "POST") { await makeGuide(forClass(env, g.id), g, pid); return ok(await workPlanView(env, g, pid)); }
       // the same plan for other students: a draft each, or sent at once (each gets their page by DM, and their guide)
       if (m[2] === "copy" && method === "POST") {
-        const made = await copyPlan(env, g, pid, body.students);
+        const made = await copyPlan(env, g, pid, body.students, { all: !!body.all });
         if (!body.send) return ok({ made });
         const sent = [];
         for (const c of made) {

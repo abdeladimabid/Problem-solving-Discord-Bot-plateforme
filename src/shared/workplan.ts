@@ -54,8 +54,12 @@ export interface WorkPlan {
   feedback?: string;
   /** what the plan asks of the student, summed up for the sheet's « Actions » column (h = its actions, to redo it when they change) */
   sumup?: { h: string; text: string; by: "ai" | "calc" } | null;
+  /** the lacunes it works on, deduced from its actions when it has no diagnosis (the sheet's « Lacune » column; h = its actions) */
+  lacsum?: { h: string; text: string; by: "ai" | "calc" } | null;
   /** a course in parts (each lesson and the actions after it): a part opens once every action of the one before is done */
   gated?: boolean;
+  /** given to the whole class (a copy of the class's plan, or sent to every student): not a plan for one student who needs it */
+  cls?: boolean;
   /** the extensions of a sent plan's time (from: the due date before, to: the new one) */
   extensions?: { at: number; from: number | null; to: number; reason: string; reopened: number }[];
 }
@@ -179,8 +183,9 @@ export async function deletePlan(env: Env, g: GuildRow, id: number) {
 }
 
 /** The same plan for other students: a new draft for each, with the same actions (none of the student's work), the
- *  same title, message and due date. The diagnosis stays with its student: their guide is made from the actions' notions. */
-export async function copyPlan(env: Env, g: GuildRow, id: number, students: unknown): Promise<{ id: number; sid: string; name: string }[]> {
+ *  same title, message and due date. The diagnosis stays with its student: their guide is made from the actions' notions.
+ *  o.all: it goes to every student of the class (marked so, with the plan it comes from: not a plan for one student). */
+export async function copyPlan(env: Env, g: GuildRow, id: number, students: unknown, o: { all?: boolean } = {}): Promise<{ id: number; sid: string; name: string }[]> {
   const p = await getPlan(env, g.id, id);
   if (!p) throw new WorkPlanError("This plan doesn't exist anymore.");
   if (!p.steps.length) throw new WorkPlanError("Add at least one action first.");
@@ -188,6 +193,8 @@ export async function copyPlan(env: Env, g: GuildRow, id: number, students: unkn
   if (!sids.length) throw new WorkPlanError("Choose at least one student.");
   if (sids.length > 40) throw new WorkPlanError("40 students at most at once.");
   const t0 = now(), out: { id: number; sid: string; name: string }[] = [];
+  const cls = p.sid === CLASS || !!o.all;
+  if (o.all && p.sid !== CLASS && !p.cls) { p.cls = true; await putPlan(env, p); }
   let pid = 0;
   for (const sid of sids) {
     const name = await nameOf(env, g.id, sid);
@@ -197,7 +204,7 @@ export async function copyPlan(env: Env, g: GuildRow, id: number, students: unkn
     pid = Math.max(Date.now(), pid + 1);
     while (await getPlan(env, g.id, pid)) pid++;
     const c: WorkPlan = { id: pid, gid: g.id, sid, name, title, message: p.message, status: "draft", due_at: p.due_at,
-      created_at: t0, updated_at: t0, sent_at: null, done_at: null, diag: null, steps, ...(p.gated ? { gated: true } : {}) };
+      created_at: t0, updated_at: t0, sent_at: null, done_at: null, diag: null, steps, ...(p.gated ? { gated: true } : {}), ...(cls ? { cls: true } : {}) };
     await putPlan(env, c);
     out.push({ id: c.id, sid, name });
   }

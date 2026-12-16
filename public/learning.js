@@ -2984,7 +2984,7 @@ function assessResultsTab(root) {
     ${hardest.length || done.some((t) => t.summary) ? `<div class="grid cols-2-even">
       ${hardest.length ? `<section class="panel"><h2>Hardest questions <span class="muted">to go over in class</span></h2>
         ${hardest.map((x) => `<div class="hard-q"><b style="color:${masteryInk(x.v)}">${x.v}%</b><div><b>Q${x.i + 1}</b> ${esc(x.q.prompt.slice(0, 160))}${(x.q.comps || []).map((c) => " " + compChip(c.code + "N" + c.level)).join("")}</div></div>`).join("")}</section>` : ""}
-      ${done.some((t) => t.summary) ? `<section class="panel"><h2>AI summary per student</h2>${done.filter((t) => t.summary).map((t) => `<p class="small"><b>${esc(t.name || t.discord_id)}</b>: ${esc(t.summary)}</p>`).join("")}</section>` : ""}
+      ${done.some((t) => t.summary) ? `<section class="panel"><h2>AI summary per student</h2><div class="ai-sums">${done.filter((t) => t.summary).map((t) => bilanCard(t.name || t.discord_id, t.score, t.summary)).join("")}</div></section>` : ""}
     </div>` : ""}`;
   $("#rs-grade").onclick = () => gradeAllDialog(a);
   if ($("#rs-cexp")) $("#rs-cexp").onclick = (e) => busy(e.currentTarget, () => exportGradingDialog(a));

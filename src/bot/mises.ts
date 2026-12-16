@@ -160,6 +160,22 @@ h1 { font-size: 22px; margin: 4px 0 8px; letter-spacing: -.01em; }
 .muted { color: var(--faint); } .small { font-size: 13px; }
 .notice { padding: 10px 13px; border-radius: 10px; background: var(--warnbg); color: var(--warn); font-size: 14px; }
 .sqltable { border-collapse: collapse; font: 13px "JetBrains Mono", monospace; margin-top: 6px; } .sqltable th, .sqltable td { border: 1px solid var(--line); padding: 4px 9px; text-align: left; } .sqltable th { background: var(--blue50); }
+.dbtabs { margin-bottom: 12px; } .dbtabs .ftab { border-radius: 8px; border-bottom: 1px solid var(--line); font-family: Inter, system-ui, sans-serif; }
+.erd { position: relative; overflow-x: auto; padding: 4px 2px 2px; }
+.erd-svg { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; overflow: visible; }
+.erd-svg path { fill: none; stroke: var(--soft); stroke-width: 1.6; } .erd-svg text { fill: var(--soft); font: 700 11px Inter, system-ui, sans-serif; }
+.erd-tables { display: flex; flex-wrap: wrap; gap: 26px 100px; align-items: flex-start; padding-right: 40px; }
+.erd-t { min-width: 200px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; box-shadow: var(--shadow); font: 13px "JetBrains Mono", monospace; }
+.erd-h { padding: 8px 12px; font: 700 14px "JetBrains Mono", monospace; color: var(--ink); background: hsl(var(--h) 85% 60% / .3); border-bottom: 2px solid hsl(var(--h) 55% 45% / .8); }
+.erd-c { display: grid; grid-template-columns: 16px 1fr auto; gap: 8px; align-items: center; padding: 5px 12px; color: var(--ink); }
+.erd-c + .erd-c { border-top: 1px solid var(--line); } .erd-c.hl { background: var(--blue50); box-shadow: inset 3px 0 0 var(--blue); }
+.erd-c.pk .erd-n { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.erd-i { display: inline-flex; color: var(--faint); vertical-align: -2px; } .erd-c.pk .erd-i, .erd-i.pk { color: #d97706; } .erd-c.fk .erd-i, .erd-i.fk { color: var(--blue); }
+.erd-ty { color: var(--faint); font-size: 11px; text-transform: uppercase; }
+.erd-f { padding: 5px 12px; border-top: 1px solid var(--line); background: var(--bg); color: var(--faint); font: 12px Inter, system-ui, sans-serif; }
+.erd-leg { margin: 12px 0 0; line-height: 1.8; } .erd-leg code { font: 12.5px "JetBrains Mono", monospace; background: var(--code); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
+.dbh { font-size: 14px; margin: 14px 0 4px; } .dbh:first-child { margin-top: 0; }
+.dbscroll { max-height: 280px; overflow: auto; } .dbscroll .sqltable { margin-top: 0; } .dbscroll th { position: sticky; top: 0; }
 .qcm { max-width: 820px; margin: 0 auto; }
 .qtext { font-size: 18px; margin: 4px 0 14px; white-space: pre-wrap; }
 .choices { display: grid; gap: 10px; }
@@ -260,6 +276,7 @@ var FS_OK = !!(document.fullscreenEnabled && document.documentElement.requestFul
 var LOGS = {}, DIRTY = {}, RAN = {}, LASTERR = {}, CONSOLE = {}, OUTTAB = {}, FILE = {}, SFILE = {}, DOCS = {}, VISITED = {};
 // the starter code shown or folded (remembered on this device)
 var STARTOPEN = store.get("cb-mes-start") !== "closed";
+var DBOPEN = store.get("cb-mes-db") !== "closed", DBTAB = "erd";
 // ED: the code editor (Monaco, else CodeMirror: codeeditor.ts) · FILESET: the rules of the learner's own files
 var ED = null, startEd = null, saveTimer = null, logTimer = null, FILESET = { allow: false, max: 8, kb: 20, exts: {} };
 var fkey = function (sid, name) { return sid + "/" + name; };
@@ -467,7 +484,10 @@ function drawSituation(s) {
   $("#main").innerHTML = '<div class="sit"><div class="col">'
     + '<div class="card"><div class="meta"><span class="kicker">Mise en situation ' + (i + 1) + " / " + P.situations.length + '</span><span class="diff" aria-label="Difficulté ' + s.difficulty + ' sur 5">' + dots + "</span><span>· " + s.points + " pts</span>" + trBar() + "</div>"
     + '<h1 translate="no">' + esc(s.title) + '</h1><p class="ctx" translate="no">' + esc(s.context) + '</p><div id="trs"></div><div class="chips">' + s.notions.map(function (n) { return '<span class="chip">' + esc(n) + "</span>"; }).join("") + "</div></div>"
-    + '<details class="card sdet" id="sdet"' + (STARTOPEN ? " open" : "") + '><summary><h2>Code de départ</h2><span class="muted small sdet-h">' + (STARTOPEN ? "masquer" : "afficher") + "</span></summary>" + tabs("sf") + '<div class="starter cmbox" id="starter"></div>' + (s.schema ? '<details style="margin-top:10px"><summary class="small">La base de données</summary><div class="starter cmbox" id="schema" style="margin-top:6px"></div></details>' : "") + "</details>"
+    + (s.schema ? '<details class="card sdet" id="dbdet"' + (DBOPEN ? " open" : "") + '><summary><h2>La base de données</h2><span class="muted small dbdet-h">' + (DBOPEN ? "masquer" : "afficher") + "</span></summary>"
+      + '<div class="ftabs dbtabs" role="tablist" aria-label="La base de données"><button type="button" role="tab" class="ftab" data-db="erd">Schéma</button><button type="button" role="tab" class="ftab" data-db="data">Données</button><button type="button" role="tab" class="ftab" data-db="sql">SQL</button></div>'
+      + '<div data-dbp="erd"><div class="erd" id="erd" translate="no"><p class="muted small">Chargement du schéma…</p></div></div><div data-dbp="data" hidden><div id="dbdata" translate="no"></div></div><div data-dbp="sql" hidden><div class="starter cmbox" id="schema"></div></div></details>' : "")
+    + '<details class="card sdet" id="sdet"' + (STARTOPEN ? " open" : "") + '><summary><h2>Code de départ</h2><span class="muted small sdet-h">' + (STARTOPEN ? "masquer" : "afficher") + "</span></summary>" + tabs("sf") + '<div class="starter cmbox" id="starter"></div></details>'
     + '<div class="card"><h2>Ce que tu dois faire</h2><ol class="qs" translate="no">' + qs + '</ol><div id="trq"></div></div>'
     + (s.checks.length ? '<div class="card"><h2>Vérifications automatiques</h2><ul class="checks" id="cklist"></ul><p class="muted small" style="margin:8px 0 0">Elles se lancent à chaque exécution.</p></div>' : "")
     + '</div><div class="col">'
@@ -487,7 +507,7 @@ function drawSituation(s) {
   // the starter code, as code (read only), file by file
   startEd = CodeMirror($("#starter"), { value: "", readOnly: true, lineNumbers: true, theme: dark() ? "material-darker" : "default", tabSize: 2 });
   CMS.push(startEd);
-  if (s.schema) CMS.push(CodeMirror($("#schema"), { value: s.schema, readOnly: true, lineNumbers: true, mode: "text/x-sql", theme: dark() ? "material-darker" : "default" }));
+  if (s.schema) { CMS.push(CodeMirror($("#schema"), { value: s.schema, readOnly: true, lineNumbers: true, mode: "text/x-sql", theme: dark() ? "material-darker" : "default" })); mountDb(s); }
   showStarter(s, SFILE[s.id]);
   mountEditor(s);
   $("#sdet").addEventListener("toggle", function () { STARTOPEN = $("#sdet").open; store.set("cb-mes-start", STARTOPEN ? "open" : "closed"); $(".sdet-h").textContent = STARTOPEN ? "masquer" : "afficher"; if (STARTOPEN) setTimeout(function () { startEd.refresh(); }, 0); });
@@ -931,6 +951,144 @@ function runSql(s, files, visible) {
     return { rows: rows };
   }, function () { if (visible) { CONSOLE[s.id] = [{ level: "error", text: "Le moteur SQL n’a pas pu se charger : recharge la page." }]; drawConsole(); } return { rows: null }; });
 }
+
+// ---------------------------------------------------------------- the database, drawn: tables, keys, links and rows
+// Read from the database itself (sql.js), so any schema the teacher writes is drawn as SQLite sees it.
+var DBINFO = {}, ERDRO = null, ERDDRAW = null;
+var ICO_PK = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 20 3M16 7l3 3M14 9l2 2"/></svg>';
+var ICO_FK = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>';
+var HUES = [42, 212, 140, 265, 175, 20, 330, 95];
+function dbInfo(schema) {
+  if (DBINFO[schema]) return DBINFO[schema];
+  var p = loadSql().then(function (SQL) {
+    var db = new SQL.Database();
+    try {
+      db.run(schema);
+      var all = function (q) { var r = db.exec(q)[0]; return r ? r.values : []; };
+      var names = all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid").map(function (r) { return String(r[0]); });
+      var declared = false;
+      var tables = names.map(function (n) {
+        var q = '"' + n.replace(/"/g, '""') + '"';
+        var fk = {};
+        all("PRAGMA foreign_key_list(" + q + ")").forEach(function (f) { declared = true; fk[f[3]] = { table: String(f[2]), to: f[4] == null ? null : String(f[4]) }; });
+        var data = db.exec("SELECT * FROM " + q)[0];
+        var cols = all("PRAGMA table_info(" + q + ")").map(function (c) { return { name: String(c[1]), type: String(c[2] || ""), pk: c[5] > 0, fk: fk[c[1]] || null }; });
+        return { name: n, cols: cols, columns: data ? data.columns : cols.map(function (c) { return c.name; }), rows: data ? data.values : [] };
+      });
+      var byName = {}; tables.forEach(function (t) { byName[t.name.toLowerCase()] = t; });
+      // no foreign key written in the schema: a column named client_id points to clients (or client)
+      if (!declared) tables.forEach(function (t) { t.cols.forEach(function (c) {
+        var m = /^(.+)_id$/i.exec(c.name); if (!m || c.pk) return;
+        var b = m[1].toLowerCase(), to = byName[b + "s"] || byName[b + "es"] || byName[b];
+        if (to && to !== t) c.fk = { table: to.name, to: null, guessed: true };
+      }); });
+      // REFERENCES clients without a column: the primary key of clients
+      tables.forEach(function (t) { t.cols.forEach(function (c) {
+        if (!c.fk || c.fk.to) return;
+        var to = byName[c.fk.table.toLowerCase()], pk = to && to.cols.filter(function (x) { return x.pk; })[0];
+        c.fk.to = pk ? pk.name : "id";
+      }); });
+      return tables;
+    } finally { db.close(); }
+  });
+  p.catch(function () { delete DBINFO[schema]; });
+  return DBINFO[schema] = p;
+}
+function erdHtml(tables) {
+  var links = [];
+  var html = '<svg class="erd-svg" aria-hidden="true"></svg><div class="erd-tables">' + tables.map(function (t, i) {
+    return '<div class="erd-t" data-t="' + esc(t.name) + '" style="--h:' + HUES[i % HUES.length] + '"><div class="erd-h">' + esc(t.name) + "</div>"
+      + t.cols.map(function (c) {
+        if (c.fk) links.push({ from: t.name, col: c.name, to: c.fk.table, pk: c.fk.to });
+        var tip = c.fk ? c.name + " → " + c.fk.table + "." + c.fk.to : c.pk ? "Clé primaire" : "";
+        return '<div class="erd-c' + (c.pk ? " pk" : "") + (c.fk ? " fk" : "") + '" data-c="' + esc(c.name) + '"' + (tip ? ' title="' + esc(tip) + '"' : "") + '><span class="erd-i">' + (c.pk ? ICO_PK : c.fk ? ICO_FK : "") + '</span><span class="erd-n">' + esc(c.name) + '</span><span class="erd-ty">' + esc(c.type) + "</span></div>";
+      }).join("")
+      + '<div class="erd-f">' + t.rows.length + " ligne" + (t.rows.length > 1 ? "s" : "") + "</div></div>";
+  }).join("") + "</div>";
+  html += '<p class="muted small erd-leg"><span class="erd-i pk">' + ICO_PK + '</span> clé primaire <span class="erd-i fk">' + ICO_FK + "</span> clé étrangère"
+    + links.map(function (l) { return '<br><code>' + esc(l.from + "." + l.col) + "</code> → <code>" + esc(l.to + "." + l.pk) + "</code> : chaque ligne de <b>" + esc(l.from) + "</b> pointe vers une ligne de <b>" + esc(l.to) + "</b> (1 → N)"; }).join("") + "</p>";
+  return html;
+}
+function dataHtml(tables) {
+  return tables.map(function (t) {
+    return '<h3 class="dbh">' + esc(t.name) + ' <span class="muted small">' + t.rows.length + " ligne" + (t.rows.length > 1 ? "s" : "") + "</span></h3>"
+      + '<div class="dbscroll"><table class="sqltable"><thead><tr>' + t.columns.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr></thead><tbody>"
+      + (t.rows.length ? t.rows.map(function (r) { return "<tr>" + r.map(function (v) { return v === null ? '<td class="muted">NULL</td>' : "<td>" + esc(v) + "</td>"; }).join("") + "</tr>"; }).join("") : '<tr><td class="muted" colspan="' + t.columns.length + '">(vide)</td></tr>')
+      + "</tbody></table></div>";
+  }).join("");
+}
+function erdRow(box, t, c) {
+  var hit = null;
+  $$(".erd-t", box).forEach(function (el) { if (el.dataset.t === t) $$(".erd-c", el).forEach(function (r) { if (r.dataset.c === c) hit = r; }); });
+  return hit;
+}
+// the links, drawn over the tables: crow's foot (N) on the foreign key, two bars (1) on the key it points to
+function erdLines(box, tables) {
+  var svg = $(".erd-svg", box); if (!svg || !box.offsetWidth) return;
+  var br = box.getBoundingClientRect(), W = box.scrollWidth, H = box.scrollHeight;
+  var X = function (x) { return x - br.left + box.scrollLeft; }, Y = function (y) { return y - br.top + box.scrollTop; };
+  svg.setAttribute("width", W); svg.setAttribute("height", H); svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+  var out = "";
+  tables.forEach(function (t) { t.cols.forEach(function (c) {
+    if (!c.fk) return;
+    var a = erdRow(box, t.name, c.name), b = erdRow(box, c.fk.table, c.fk.to); if (!a || !b) return;
+    var ta = a.parentNode.getBoundingClientRect(), tb = b.parentNode.getBoundingClientRect(), ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+    var ya = Y(ra.top + ra.height / 2), yb = Y(rb.top + rb.height / 2), xa, xb, da, db, path;
+    if (a.parentNode !== b.parentNode && tb.left >= ta.right) { xa = X(ta.right); da = 1; xb = X(tb.left); db = -1; }
+    else if (a.parentNode !== b.parentNode && tb.right <= ta.left) { xa = X(ta.left); da = -1; xb = X(tb.right); db = 1; }
+    else { xa = X(ta.right); xb = X(tb.right); da = db = 1; }
+    if (da !== db) { var k = Math.max(24, Math.abs(xb - xa) / 2); path = "M" + xa + " " + ya + " C" + (xa + da * k) + " " + ya + " " + (xb + db * k) + " " + yb + " " + xb + " " + yb; }
+    else { var m = Math.max(xa, xb) + 34; path = "M" + xa + " " + ya + " C" + m + " " + ya + " " + m + " " + yb + " " + xb + " " + yb; }
+    out += '<path d="' + path + '"/>';
+    // N: the crow's foot and a bar
+    out += '<path d="M' + (xa + da * 14) + " " + ya + " L" + xa + " " + (ya - 7) + " M" + (xa + da * 14) + " " + ya + " L" + xa + " " + (ya + 7) + " M" + (xa + da * 18) + " " + (ya - 7) + " L" + (xa + da * 18) + " " + (ya + 7) + '"/>';
+    out += '<text x="' + (xa + da * 16) + '" y="' + (ya + 19) + '" text-anchor="middle">N</text>';
+    // 1: two bars
+    out += '<path d="M' + (xb + db * 8) + " " + (yb - 7) + " L" + (xb + db * 8) + " " + (yb + 7) + " M" + (xb + db * 13) + " " + (yb - 7) + " L" + (xb + db * 13) + " " + (yb + 7) + '"/>';
+    out += '<text x="' + (xb + db * 11) + '" y="' + (yb - 11) + '" text-anchor="middle">1</text>';
+  }); });
+  svg.innerHTML = out;
+}
+function mountDb(s) {
+  var det = $("#dbdet"), box = $("#erd"); if (!det || !box) return;
+  det.addEventListener("toggle", function () { DBOPEN = det.open; store.set("cb-mes-db", DBOPEN ? "open" : "closed"); $(".dbdet-h").textContent = DBOPEN ? "masquer" : "afficher"; if (DBOPEN && ERDDRAW) setTimeout(ERDDRAW, 0); });
+  var show = function (t) {
+    DBTAB = t;
+    $$("[data-db]").forEach(function (b) { b.setAttribute("aria-selected", String(b.dataset.db === t)); });
+    $$("[data-dbp]").forEach(function (p) { p.hidden = p.dataset.dbp !== t; });
+    var cm = $("#schema .CodeMirror"); if (t === "sql" && cm && cm.CodeMirror) setTimeout(function () { cm.CodeMirror.refresh(); }, 0);
+    if (t === "erd" && ERDDRAW) setTimeout(ERDDRAW, 0);
+  };
+  $$("[data-db]").forEach(function (b) { b.onclick = function () { show(b.dataset.db); }; });
+  show(DBTAB);
+  if (ERDRO) { ERDRO.disconnect(); ERDRO = null; } ERDDRAW = null;
+  dbInfo(s.schema).then(function (tables) {
+    if (!document.body.contains(box)) return;
+    box.innerHTML = erdHtml(tables);
+    if ($("#dbdata")) $("#dbdata").innerHTML = dataHtml(tables);
+    // a foreign key and the key it points to light up together
+    $$(".erd-c", box).forEach(function (r) {
+      var c = r.parentNode.dataset.t, mates = function () {
+        var col = null; tables.forEach(function (t) { if (t.name === c) t.cols.forEach(function (x) { if (x.name === r.dataset.c) col = x; }); });
+        var m = [r];
+        if (col && col.fk) m.push(erdRow(box, col.fk.table, col.fk.to));
+        tables.forEach(function (t) { t.cols.forEach(function (x) { if (x.fk && x.fk.table === c && x.fk.to === r.dataset.c) m.push(erdRow(box, t.name, x.name)); }); });
+        return m.length > 1 ? m : [];
+      };
+      r.addEventListener("mouseenter", function () { mates().forEach(function (e) { if (e) e.classList.add("hl"); }); });
+      r.addEventListener("mouseleave", function () { $$(".erd-c.hl", box).forEach(function (e) { e.classList.remove("hl"); }); });
+    });
+    ERDDRAW = function () { if (document.body.contains(box)) erdLines(box, tables); };
+    if (window.ResizeObserver) { ERDRO = new ResizeObserver(function () { ERDDRAW && ERDDRAW(); }); ERDRO.observe(box); }
+    ERDDRAW();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { ERDDRAW && ERDDRAW(); });
+  }, function (e) {
+    if (!document.body.contains(box)) return;
+    var msg = '<p class="muted small">Le schéma n’a pas pu s’afficher' + (e && e.message ? " (" + esc(e.message) + ")" : "") + " : regarde l’onglet SQL.</p>";
+    box.innerHTML = msg; if ($("#dbdata")) $("#dbdata").innerHTML = msg;
+  });
+}
+window.addEventListener("resize", function () { if (ERDDRAW) ERDDRAW(); });
 
 // ---------------------------------------------------------------- the AI check: the category, nothing else
 function aiCheck() {

@@ -892,6 +892,31 @@ export function defaultComment(score: number, weak: string[]): string {
   return `Cette mise en situation montre des difficultés${w ? ` sur ${w}` : ""}. Prenons le temps d'en parler ensemble pour reprendre ces notions pas à pas.`;
 }
 
+/** What the AI bilan of a paper is written from: each situation (checks passed and failed, the kinds of problems seen
+ *  at hand-in, the teacher's comment) and each QCM answer, with its result. Never the learner's code. */
+export function miseBilanUser(c: Pick<MiseContent, "situations" | "qcm">, d: TakerData, sc: ReturnType<typeof scoreMise>,
+  ai: Record<string, { categories: string[]; submit?: boolean }[]> = {}, spent: Record<string, number> = {}, compact = false): string {
+  const fence = (s: unknown) => String(s ?? "").replace(/<<</g, "‹‹‹").replace(/>>>/g, "›››");
+  const res = (id: string) => { const it = sc.items[id]; return !it?.attempted ? "non tenté" : it.score == null ? "pas encore noté" : `${it.score}/100${it.teacher ? " (note du formateur)" : ""}`; };
+  const note = (id: string) => (d.grades[id]?.comment ? `Commentaire du formateur :\n<<<\n${fence(d.grades[id].comment).slice(0, compact ? 250 : 500)}\n>>>` : "");
+  const sits = c.situations.map((s, i) => {
+    const r = d.checks[s.id]?.results ?? [];
+    const ok = s.checks.filter((k) => r.find((x) => x.id === k.id)?.ok).map((k) => k.label), ko = s.checks.filter((k) => !r.find((x) => x.id === k.id)?.ok).map((k) => k.label);
+    const cats = [...new Set((ai[s.id] ?? []).slice(-2).flatMap((x) => x.categories).filter((k) => k !== NO_PROBLEM.id))].map(categoryLabel).filter(Boolean);
+    const min = Math.round((Number(spent[s.id]) || 0) / 60000);
+    return [`### S${i + 1} « ${s.title} » (exercice de code, ${s.points} pt, notions : ${[...s.notions, ...s.competencies].join(", ")}) : ${res(s.id)}${min ? `, ${min} min` : ""}`,
+      `Consigne : ${s.questions.join(" ").replace(/\s+/g, " ").slice(0, compact ? 200 : 450)}`,
+      sc.items[s.id]?.attempted && s.checks.length ? `Vérifications réussies : ${ok.join(" ; ") || "aucune"}\nVérifications échouées : ${ko.join(" ; ") || "aucune"}` : "",
+      cats.length ? `Types de problèmes vus dans son code : ${cats.join(", ")}` : "", note(s.id)].filter(Boolean).join("\n");
+  });
+  const qcm = c.qcm.map((q, i) => {
+    const p = picked(d.answers[q.id]);
+    return [`### Q${i + 1} (QCM, ${q.points} pt, notion : ${q.notion}) : ${p == null ? "non tenté" : p === q.correct ? "juste" : "faux"}`,
+      `Question : ${q.question.replace(/\s+/g, " ").slice(0, compact ? 140 : 260)}`, p != null && p !== q.correct ? `Sa réponse : ${q.choices[p] ?? "?"} · la bonne : ${q.choices[q.correct] ?? "?"}` : "", note(q.id)].filter(Boolean).join("\n");
+  });
+  return [`Score global : ${sc.total} %`, ...sits, ...qcm].join("\n\n");
+}
+
 /** CSV: one line per row, values quoted when needed. */
 export function toCsv(rows: (string | number | null | undefined)[][]): string {
   const cell = (v: string | number | null | undefined) => { const s = v == null ? "" : String(v); return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
