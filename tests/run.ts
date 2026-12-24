@@ -1572,7 +1572,7 @@ section("new challenge types: SQL, regex, Git, web problems, challenges written 
   await slash(F as any, "practice", { difficulty: "easy", type: "sql" });
   let p = lastPatch();
   const sa = q1("SELECT a.id, c.solution, c.kind, c.title FROM attempts a JOIN challenges c ON c.id = a.challenge_id WHERE a.discord_id = ? ORDER BY a.id DESC LIMIT 1", F.id);
-  check(sa?.kind === "sql" && text(p).includes("CREATE TABLE") && ids(p).includes(`ansm:${sa.id}`), `SQL challenge shown with its tables (${sa?.title})`);
+  check(sa?.kind === "sql" && text(p).includes("CREATE TABLE") && !ids(p).includes(`ansm:${sa.id}`) && JSON.stringify(p).includes("/code/"), `SQL challenge shown with its tables, « Write my query » opens the code editor (${sa?.title})`);
   const modalSql = await click(F as any, `ansm:${sa.id}`);
   check(text(modalSql).includes("SQL"), "SQL answer form");
   await submit(F as any, `mans:${sa.id}`, "SELECT 1");

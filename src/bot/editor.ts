@@ -8,7 +8,7 @@ import { getGuild, now, one, run } from "../shared/db.ts";
 import { t } from "../shared/i18n.ts";
 import { RULES } from "../shared/game.ts";
 import {
-  EXPLAIN_SECONDS, answerExplain, hintPlain, codeLangFor, explainState, getAttempt, getChallenge, loadTests, starterFor, startExplain, submitCode,
+  EXPLAIN_SECONDS, answer, answerExplain, hintPlain, codeLangFor, explainState, getAttempt, getChallenge, loadTests, starterFor, startExplain, submitCode,
 } from "../shared/challenges.ts";
 import { findPlayer } from "../shared/db.ts";
 import { LANGS, RunnerUnavailable, isCodeLang, runSamples } from "../shared/runner.ts";
@@ -16,6 +16,7 @@ import type { CodeLang } from "../shared/runner.ts";
 import { parseSignature, sampleCall, signatureLine } from "../shared/starter.ts";
 import type { EditorLog } from "../shared/integrity.ts";
 import { readEditorToken } from "../shared/integrity.ts";
+import { rowsText, runSqlCases } from "../shared/sqlrx.ts";
 
 const MAX_RUNS = 30;
 const json = (d: unknown, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
@@ -28,7 +29,7 @@ export async function handleEditor(request: Request, env: Env, _ctx: Ctx, token:
   if (!a || a.discord_id !== who.userId) return json({ error: "Unknown challenge." }, 404);
   env = forClass(env, a.guild_id);   // the AI uses this class's keys
   const c = await getChallenge(env, a.challenge_id);
-  if (!c || c.kind !== "write") return json({ error: "Unknown challenge." }, 404);
+  if (!c || (c.kind !== "write" && c.kind !== "sql")) return json({ error: "Unknown challenge." }, 404);
   const g = await getGuild(env, a.guild_id);
   const body: any = request.method === "POST" ? await request.json().catch(() => ({})) : {};
   try {
@@ -46,7 +47,56 @@ export async function handleEditor(request: Request, env: Env, _ctx: Ctx, token:
   return json({ error: "not found" }, 404);
 }
 
+// ---------------------------------------------------------------- SQL in the editor
+// The same page for a SQL challenge: one language (SQLite), the example tables as the input, the expected rows as the
+// output; ▶ Run shows the rows of the query on the example data, Submit judges it on the hidden datasets too.
+const SQL_LANG = { id: "sql", label: "SQL (SQLite)", starter: "SELECT ", header: null };
+const sameRows = (a: unknown[][], b: unknown[][], ordered: boolean) => {
+  const key = (r: unknown[][]) => (ordered ? r : [...r].sort((x, y) => (JSON.stringify(x) < JSON.stringify(y) ? -1 : 1))).map((x) => JSON.stringify(x)).join("\n");
+  return key(a) === key(b);
+};
+async function sqlData(env: Env, g: GuildRow, a: AttemptRow, c: ChallengeRow) {
+  const L = g.lang;
+  const tests = (await loadTests(env, c)).filter((x) => x.sample);
+  return {
+    ui: L, title: c.title, statement: c.question ?? "", difficulty: c.difficulty, hint: hintPlain(c, a.used_hint || 0), fn: null,
+    sqlTask: t(L, "sql.task").replace(/\*\*/g, ""),
+    samples: tests.map((x, i) => ({ input: i === 0 && c.code ? c.code : x.input ?? "", expected: rowsText(JSON.parse(x.expected), 30) })),
+    langs: [SQL_LANG], lang: "sql", timeLimit: c.time_limit ?? 2,
+    status: a.status, triesLeft: a.origin === "exam" ? null : Math.max(0, RULES.codeAnswerTries - a.tries),
+    examNote: a.origin === "exam" ? t(L, a.tries ? "exam.submitted" : "exam.editor", { n: a.tries }).replace(/\*\*/g, "") : null,
+    code: a.answer_given && a.status === "pending" ? a.answer_given : null, codeLang: "sql",
+    result: a.result && a.origin !== "exam" ? JSON.parse(a.result) : null, feedback: null, points: a.points, held: 0, explain: null, origin: a.origin,
+  };
+}
+async function sqlRun(env: Env, g: GuildRow, a: AttemptRow, c: ChallengeRow, b: any) {
+  const code = String(b.code ?? "").slice(0, 20000);
+  if (!code.trim()) return { error: t(g.lang, "judge.empty") };
+  if ((a.runs ?? 0) >= MAX_RUNS) return { error: g.lang === "fr" ? `Tu as utilisé tes ${MAX_RUNS} exécutions pour ce défi.` : `You've used your ${MAX_RUNS} runs for this challenge.` };
+  const q = code.trim().replace(/;\s*$/, "");
+  if (q.includes(";")) return { error: g.lang === "fr" ? "Une seule requête est permise (enlève le « ; » en trop)." : "Only ONE query is allowed (remove the extra ';')." };
+  await run(env, "UPDATE attempts SET runs = runs + 1 WHERE id = ?", a.id);
+  const tests = (await loadTests(env, c)).filter((x) => x.sample);
+  const res = await runSqlCases(env, q, tests.map((x) => x.input ?? ""));
+  return {
+    runsLeft: MAX_RUNS - (a.runs ?? 0) - 1,
+    rows: tests.map((x, i) => {
+      const want = JSON.parse(x.expected) as unknown[][], got = res[i]?.rows ?? [];
+      return { input: x.input ?? "", expected: rowsText(want, 30), output: res[i]?.error ? "" : rowsText(got, 30), status: res[i]?.error ? "re" : "ok", time: 0, error: res[i]?.error ?? "",
+        ok: !res[i]?.error && sameRows(got, want, c.answer !== "unordered") };
+    }),
+  };
+}
+async function sqlSubmit(env: Env, g: GuildRow, a: AttemptRow, c: ChallengeRow, b: any) {
+  if (a.status !== "pending") return { error: t(g.lang, "res.already"), ...(await sqlData(env, g, a, c)) };
+  const code = String(b.code ?? "").slice(0, 20000);
+  if (!code.trim()) return { error: t(g.lang, "judge.empty"), ...(await sqlData(env, g, a, c)) };
+  await answer(env, g, a, c, code);   // judged as from Discord: points, tries, the skill evidence
+  return { submitted: true, ...(await sqlData(env, g, (await getAttempt(env, a.id))!, c)) };
+}
+
 async function editorData(env: Env, g: GuildRow, a: AttemptRow, c: ChallengeRow) {
+  if (c.kind === "sql") return sqlData(env, g, a, c);
   const L = g.lang;
   const p = await findPlayer(env, g.id, a.discord_id);
   const lang = codeLangFor(g, p, a);
@@ -74,6 +124,7 @@ function explainForClient(a: AttemptRow) {
 }
 
 async function runOnSamples(env: Env, g: GuildRow, a: AttemptRow, c: ChallengeRow, b: any) {
+  if (c.kind === "sql") return sqlRun(env, g, a, c, b);
   const lang = isCodeLang(b.lang) ? b.lang : "python";
   const code = String(b.code ?? "").slice(0, 20000);
   if (!code.trim()) return { error: t(g.lang, "judge.empty") };
@@ -93,6 +144,7 @@ async function runOnSamples(env: Env, g: GuildRow, a: AttemptRow, c: ChallengeRo
 }
 
 async function submit(env: Env, g: GuildRow, a: AttemptRow, c: ChallengeRow, b: any) {
+  if (c.kind === "sql") return sqlSubmit(env, g, a, c, b);
   if (a.status !== "pending") return { error: t(g.lang, "res.already"), ...(await editorData(env, g, a, c)) };
   const lang = isCodeLang(b.lang) ? b.lang : "python";
   const code = String(b.code ?? "").slice(0, 20000);
@@ -213,6 +265,7 @@ button:disabled { opacity: .55; cursor: default; }
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/xml/xml.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/htmlmixed/htmlmixed.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/php/php.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js"></script>
 <script>
@@ -235,7 +288,7 @@ async function call(action, body) {
   if (j.error && !j.title) throw new Error(j.error);
   return j;
 }
-const MODES = { python: "python", javascript: "javascript", php: "application/x-httpd-php", java: "text/x-java", cpp: "text/x-c++src", c: "text/x-csrc" };
+const MODES = { sql: "text/x-sqlite", python: "python", javascript: "javascript", php: "application/x-httpd-php", java: "text/x-java", cpp: "text/x-c++src", c: "text/x-csrc" };
 const draftKey = () => "classbot.code." + token.split(".")[0] + "." + $("#lang").value;
 function saveDraft() { try { localStorage.setItem(draftKey(), cm.getValue()); } catch {} }
 function loadDraft(lang) { try { return localStorage.getItem("classbot.code." + token.split(".")[0] + "." + lang); } catch { return null; } }
@@ -244,7 +297,7 @@ function renderLeft() {
   const fn = D.fn;
   const lang = D.langs.find((l) => l.id === $("#lang").value);
   let h = "<div class='statement'>" + md(D.statement) + "</div>";
-  h += "<div class='task'><b class='h'>✍️ " + L.task + "</b>" + (fn ? L.fnTask + "<pre>" + esc(lang.header || "") + "</pre>" + md(fn.doc) : L.progTask) + "</div>";
+  h += "<div class='task'><b class='h'>✍️ " + L.task + "</b>" + (fn ? L.fnTask + "<pre>" + esc(lang.header || "") + "</pre>" + md(fn.doc) : esc(D.sqlTask || "") || L.progTask) + "</div>";
   if (fn && fn.examples.length) h += "<h2>" + L.examples + "</h2><pre>" + fn.examples.map((e) => esc(e.call) + "  →  " + esc(e.result)).join("\n") + "</pre>";
   else D.samples.forEach((s, i) => { h += "<h2>" + L.sample + " " + (i + 1) + "</h2><div class='muted'>" + L.input + "</div><pre>" + esc(s.input) + "</pre><div class='muted'>" + L.expected + "</div><pre>" + esc(s.expected) + "</pre>"; });
   if (D.hint) h += "<div class='notice'>💡 <b>" + L.hint + ":</b> " + md(D.hint) + "</div>";

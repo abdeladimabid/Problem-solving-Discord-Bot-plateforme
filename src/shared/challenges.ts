@@ -286,7 +286,9 @@ export function renderChallenge(guild: GuildRow, c: ChallengeRow, a: AttemptRow,
     const hl = hintLines(L, c, a.used_hint || 0);
     if (hl.length) lines.push("", ...hl);
     fields.push({ name: t(L, "ch.tries"), value: String(Math.max(0, RULES.codeAnswerTries - a.tries)), inline: true });
-    components.push(row(btn(t(L, c.kind === "sql" ? "sql.answer_btn" : "rx.answer_btn"), `ansm:${a.id}`, 1, "✍️"), hintButton(L, c, a), btn(t(L, "ch.report_btn"), `rep:${a.id}`, 2, "🚩")));
+    // SQL: the query is written in the code editor page when there is one (the Discord form otherwise)
+    const answerBtn = c.kind === "sql" && o.editorUrl ? linkBtn(t(L, "sql.answer_btn"), o.editorUrl, "💻") : btn(t(L, c.kind === "sql" ? "sql.answer_btn" : "rx.answer_btn"), `ansm:${a.id}`, 1, "✍️");
+    components.push(row(answerBtn, hintButton(L, c, a), btn(t(L, "ch.report_btn"), `rep:${a.id}`, 2, "🚩")));
   } else {
     lines.push(c.question || t(L, "ch.question_default"));
     if (c.code && !o.imageUrl) lines.push(codeBlock(c.code, c.code_lang ?? ""));
@@ -340,6 +342,8 @@ export async function renderFor(env: Env, guild: GuildRow, c: ChallengeRow, a: A
     extra.editorUrl = editorUrl(env, await editorToken(env, a.id, a.discord_id));
     extra.editorOnly = ig.editor === "required" || a.origin === "session" || a.origin === "exam";
   }
+  // SQL: always in the code editor page (syntax colours, the tables, ▶ Run on the example before submitting)
+  if (c.kind === "sql" && a.status === "pending" && env.PUBLIC_URL) extra.editorUrl = editorUrl(env, await editorToken(env, a.id, a.discord_id));
   if (c.kind !== "write" && c.kind !== "code") {
     if (c.code && QUICK_KINDS.includes(c.kind) && ig.codeImage && env.PUBLIC_URL) extra.imageUrl = codeImageUrl(env, c);
     if (ig.quickLimit) extra.quickLimit = ig.quickLimit;
@@ -406,6 +410,7 @@ async function answerCode(env: Env, guild: GuildRow, a: AttemptRow, c: Challenge
   const notice: string[] = [];
   let note = "";
   let sqlError = "";
+  let sqlResult: unknown = null;
   if (c.kind === "sql") {
     let v: SqlVerdict;
     try {
@@ -420,6 +425,9 @@ async function answerCode(env: Env, guild: GuildRow, a: AttemptRow, c: Challenge
     else if (!ok && v.failedSample) notice.push(t(L, "sql.wrong_sample", { got: codeBlock(rowsText(v.got ?? [])), want: codeBlock(rowsText(v.want ?? [])) }));
     else if (!ok) notice.push(t(L, "sql.wrong_hidden", { passed: v.passed, total: v.total }));
     else note = t(L, "sql.ok", { total: v.total });
+    // for the code editor page: the same shape as a write challenge's result
+    sqlResult = { verdict: v.error ? "runtime" : ok ? "accepted" : "wrong", passed: v.passed, total: v.total, error: v.error ?? "",
+      failed: !ok && !v.error && v.failedSample ? { sample: true, expected: rowsText(v.want ?? [], 20), got: rowsText(v.got ?? [], 20) } : null };
   } else {
     const v = judgeRegex(given, regexData(c));
     ok = v.ok;
@@ -431,7 +439,7 @@ async function answerCode(env: Env, guild: GuildRow, a: AttemptRow, c: Challenge
     } else note = t(L, "rx.ok", { ref: c.answer ?? "" });
   }
   const tries = a.tries + 1;
-  await run(env, "UPDATE attempts SET tries = ?, answer_given = ? WHERE id = ?", tries, given.slice(0, 2000), a.id);
+  await run(env, "UPDATE attempts SET tries = ?, answer_given = ?, result = COALESCE(?, result) WHERE id = ?", tries, given.slice(0, 2000), sqlResult ? JSON.stringify(sqlResult) : null, a.id);
   if (c.kind === "sql") await recordSqlEvidence(env, guild, a, c, given, ok, sqlError).catch((e) => console.error("skill evidence", e));
   const fresh = { ...a, tries, answer_given: given };
   if (a.origin === "exam") {
