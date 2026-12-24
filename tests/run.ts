@@ -54,6 +54,7 @@ import { cleanWorkshop, renderWorkshop, slotOf, slotTaken, validateWorkshop, wor
 import { checkUrl, matchNames, toSign } from "../src/shared/intranet.ts";
 import { matchNames as sheetMatch, findTabs, sheetIdOf, weekKey, sheetCron, exerciseList } from "../src/shared/gsheet.ts";
 import * as M from "../src/shared/mises.ts";
+import * as MD from "../src/shared/misesdb.ts";
 import { MONACO_VERSION, changeEntries } from "../src/bot/codeeditor.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -8608,6 +8609,56 @@ section("mises en situation: a VS Code–like editor (Monaco) and the learner's 
   await mesF("save", { item: sidF, answer: { files: { "index.html": "x", "script.js": "y", "app.js": "z" } } });
   check(Object.keys(ansF()).join(",") === "index.html,script.js", "files turned off by the teacher: only the starter files are kept");
   await api("DELETE", `/api/mises/${fid}?g=${G}`);
+}
+
+section("mises en situation: PHP with a hidden prelude, exact output checks, the server runs per mise");
+{
+  // exact output (pure): line ends, spaces at the end of a line and empty lines at the end don't count; case and the rest do
+  check(M.exactOut("Lion\r\nZèbre  \t\n\n\n") === "Lion\nZèbre" && M.exactOut("  a\n") === "  a", "exact output: CRLF, trailing spaces / tabs and empty last lines dropped, the start of a line kept");
+  const ex = { checks: [{ id: "c1", type: "output", label: "x", exact: true, expected: "Simba\n  Kiara" }], files: [] } as any;
+  check(M.evaluateChecks(ex, {}, { output: "Simba   \r\n  Kiara\n\n" })[0].ok && !M.evaluateChecks(ex, {}, { output: "simba\n  Kiara" })[0].ok
+    && !M.evaluateChecks(ex, {}, { output: "Simba\nKiara" })[0].ok && !M.evaluateChecks(ex, {}, { output: "Simba\n  Kiara\nfin" })[0].ok,
+    "…an exact check: equal line by line (case and indentation count, nothing more, nothing less)");
+  // the prelude runs first: one script, the learner's line numbers given back
+  const wp = M.withPrelude("<?php\n$animaux = ['Simba'];\n", "<?php\necho $animaux[0];\necho $x;");
+  check(wp.code === "<?php\n$animaux = ['Simba'];\n?><?php\necho $animaux[0];\necho $x;" && wp.lines === 2 && M.withPrelude(undefined, "<?php echo 1;").code === "<?php echo 1;"
+    && M.withPrelude("$a = 1;", "<p>HTML</p>").code === "<?php\n$a = 1;\n?><p>HTML</p>", "prelude + their code (with or without <?php) as one script");
+  check(M.fixLines("Warning: Undefined variable $x in /home/prog.php on line 5", 2) === "Warning: Undefined variable $x in /home/prog.php on line 3", "…PHP's messages give the line of their own file");
+  const sit = (o: any) => ({ title: "Les animaux", context: "Le Parc zoologique Atlas à Rabat : la liste des animaux du parc.", difficulty: 1, competencies: ["C7N1"], notions: ["foreach"], runtime: "php",
+    files: [{ name: "q01.php", lang: "php", starter: "<?php\n// $animaux est déjà chargé\n" }], questions: ["1. Le nom de chaque animal, un par ligne."], expected: "Simba puis Nala.",
+    solution: [{ name: "q01.php", content: "<?php\nforeach ($animaux as $a) {\n    echo $a, \"\\n\";\n}" }], errorHints: ["logic"], ...o });
+  const fp = (o: any) => ({ format: M.MISE_FORMAT, title: "Marathon PHP", week: null, metier: "Parc zoologique Atlas", competencies: ["C7N1"], qcm: [], situations: [sit(o)] });
+  const good = { prelude: "<?php\n$animaux = ['Simba', 'Nala'];", checks: [{ type: "output", exact: true, expected: "Simba\nNala\n", label: "La sortie est exactement la bonne" }, { type: "source", pattern: "foreach", label: "Une boucle foreach" }] };
+  const ckP = M.checkMise(JSON.stringify(fp(good)), { free: true });
+  check(!ckP.problems.length && ckP.content!.situations[0].prelude === "<?php\n$animaux = ['Simba', 'Nala'];" && ckP.content!.situations[0].checks[0].expected === "Simba\nNala" && ckP.content!.situations[0].checks[0].exact === true,
+    "the file: a PHP prelude and an exact check kept " + JSON.stringify(ckP.problems).slice(0, 300));
+  const probP = (o: any) => M.checkMise(JSON.stringify(fp({ ...good, ...o })), { free: true }).problems.map((x) => x.msg).join(" | ");
+  check(/"prelude": only for a PHP/.test(M.checkMise(JSON.stringify({ ...fp(good), situations: [{ ...sit(good), runtime: "node", files: [{ name: "a.js", lang: "javascript", starter: "" }], solution: [{ name: "a.js", content: "x" }] }] }), { free: true }).problems.map((x) => x.msg).join(" "))
+    && /"prelude": the PHP code/.test(probP({ prelude: "x".repeat(20001) })) && /"expected": the exact output/.test(probP({ checks: [{ type: "output", exact: true, expected: "  \n", label: "x" }] }))
+    && /"expected": the exact output/.test(probP({ checks: [{ type: "output", exact: true, expected: "a".repeat(3001), label: "x" }] })) && /"contains"/.test(probP({ checks: [{ type: "output", label: "x" }] })),
+    "…refused: a prelude outside PHP or over 20000 characters, an exact check without its output or over 3000, a contains check without its text");
+  // settings: maxRuns, 40 by default, 1 to 500
+  check(MD.settingsOf({ settings: "{}" } as any).maxRuns === 40 && MD.settingsOf({ settings: '{"maxRuns":300}' } as any).maxRuns === 300 && MD.settingsOf({ settings: '{"maxRuns":9999}' } as any).maxRuns === 500
+    && MD.settingsOf({ settings: '{"maxRuns":-3}' } as any).maxRuns === 1, "server runs per learner: 40 by default, the teacher's number from 1 to 500");
+  // a paper: the prelude and the expected output never reach the page; the run uses the prelude; the teacher's limit
+  const t0 = clock.now();
+  run1("INSERT INTO mises (guild_id, title, week, comps, target, settings, content, status, starts_at, ends_at, created_at) VALUES (?, 'Marathon PHP', NULL, '[\"C7N1\"]', '[]', ?, ?, 'live', ?, ?, ?)", G, JSON.stringify({ minutes: 60, maxRuns: 2 }), JSON.stringify(ckP.content), t0, t0 + 3600, t0);
+  const pid = q1("SELECT MAX(id) AS id FROM mises").id as number;
+  run1("INSERT INTO mise_takers (mise_id, guild_id, discord_id, invited_at) VALUES (?, ?, ?, ?)", pid, G, U.alice.id, t0);
+  const sidP = ckP.content!.situations[0].id;
+  const tkP = (await api("GET", `/api/mises/${pid}/links?g=${G}`)).data.links[U.alice.id].split("/mes/")[1];
+  const mesP = async (a: string, b: any) => (await bot.fetch(new Request(`https://bot.example.workers.dev/mes/${tkP}/${a}`, { method: "POST", body: JSON.stringify(b) }), env, makeCtx())).json() as Promise<any>;
+  const stP = JSON.stringify(await mesP("start", {}));
+  check(!stP.includes("prelude") && !stP.includes("'Nala'") && !stP.includes("Simba") && !stP.includes("expected") && !stP.includes("foreach ($animaux"), "start: no prelude, no expected output, no solution on the page");
+  const okRun = await mesP("run", { item: sidP, files: { "q01.php": "<?php\nforeach ($animaux as $a) {\n    echo $a . \"  \\n\";\n}\n" } });
+  check(okRun.checks?.every((x: any) => x.ok) && okRun.output.startsWith("Simba") && !JSON.stringify(okRun).includes("expected"), "run: the prelude's data is there, the exact check passes (spaces at the end of a line don't count) " + JSON.stringify(okRun).slice(0, 200));
+  const badRun = await mesP("run", { item: sidP, files: { "q01.php": "<?php\nforeach ($animaux as $a) {\n    echo strtolower($a), \"\\n\";\n}\n" } });
+  check(badRun.checks?.[0]?.ok === false && badRun.checks[1].ok === true, "…lower case: the exact check fails, the source check still passes");
+  const third = await mesP("run", { item: sidP, files: { "q01.php": "<?php echo 1;" } });
+  check(/2 exécutions/.test(third.error ?? ""), "the teacher's limit (2 server runs here) is kept " + JSON.stringify(third));
+  const tv = await api("GET", `/api/mises/${pid}?g=${G}`);
+  check(tv.data.mise.content.situations[0].prelude.includes("'Nala'") && tv.data.mise.settings.maxRuns === 2, "the teacher sees the prelude and the limit");
+  await api("DELETE", `/api/mises/${pid}?g=${G}`);
 }
 
 section("assessments: Reassign (a new attempt replaces the paper, the earlier one archived), results sent per student");

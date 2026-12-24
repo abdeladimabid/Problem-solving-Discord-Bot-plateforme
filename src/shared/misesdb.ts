@@ -15,7 +15,7 @@ import { nextProgrammeWeek, techSoFar } from "./activities.ts";
 import { RunnerUnavailable, runOnce } from "./runner.ts";
 import {
   AI_CHECKS_PER_ITEM, EVENT_KINDS, FILE_EXTS, aiCheckSystem, aiCheckUser, attempted, buildPrompt, categoryLabel, checkMise, classStats, defaultComment, detectMise,
-  evaluateChecks, fileRules, filterCategories, itemIds, phpWithIncludes, workspaceOf, liveStats, liveStatus, miseBilanUser, miseChecks, normComp, paperOf, previewOf, scoreMise, toCsv,
+  evaluateChecks, fileRules, filterCategories, itemIds, phpWithIncludes, withPrelude, fixLines, workspaceOf, liveStats, liveStatus, miseBilanUser, miseChecks, normComp, paperOf, previewOf, scoreMise, toCsv,
 } from "./mises.ts";
 import { chat, extractJson } from "./ai.ts";
 import { bilanHash, bilanSystem, bilanText } from "./bilan.ts";
@@ -41,18 +41,22 @@ export interface MiseTakerRow { id: number; mise_id: number; guild_id: string; d
 // files (on by default), maxFiles of them at most (starter files included), fileKB each
 export interface MiseSettings { minutes: number; noPaste: boolean; channel: boolean; testers: string[]; lockScreen: boolean; brief: { id: number; title: string } | null; oneDevice: boolean; netAlerts: boolean;
   files: boolean; maxFiles: number; fileKB: number;
+  /** how many times a learner may run PHP / Node.js code on the server, for the whole mise (40 by default) */
+  maxRuns: number;
   /** its scope in the Fiche niveaux: the capacities it covers (5 items each at least) */
   concepts: string[] }
 
 const parse = <T>(s: string | null | undefined, d: T): T => { try { const v = s ? JSON.parse(s) : d; return v ?? d; } catch { return d; } };
 const str = (v: unknown, n: number) => String(v ?? "").replace(/\r\n/g, "\n").trim().slice(0, n);
 export const contentOf = (m: Pick<MiseRow, "content">) => parse<MiseContent>(m.content, { format: "", title: "", week: null, metier: "", competencies: [], situations: [], qcm: [] });
+export const MAX_SERVER_RUNS = 40;
+const runsOf = (v: unknown) => Math.max(1, Math.min(500, Math.round(Number(v) || MAX_SERVER_RUNS)));
 export const settingsOf = (m: Pick<MiseRow, "settings">): MiseSettings => {
   const s = parse<any>(m.settings, {});
   return { minutes: Math.max(0, Math.min(600, Math.round(Number(s.minutes) || 0))), noPaste: s.noPaste === true, channel: s.channel === true, testers: ids(s.testers).slice(0, 10),
     lockScreen: s.lockScreen === true, brief: briefRef(s.brief), oneDevice: s.oneDevice !== false, netAlerts: s.netAlerts !== false,
     files: s.files !== false, maxFiles: Math.max(1, Math.min(20, Math.round(Number(s.maxFiles) || 8))), fileKB: Math.max(5, Math.min(100, Math.round(Number(s.fileKB) || 20))),
-    concepts: (Array.isArray(s.concepts) ? s.concepts : []).map(String).filter((c: string) => /^S\d{1,2}\.[CFMBE]\d{1,2}$/.test(c)).slice(0, 30) };
+    maxRuns: runsOf(s.maxRuns), concepts: (Array.isArray(s.concepts) ? s.concepts : []).map(String).filter((c: string) => /^S\d{1,2}\.[CFMBE]\d{1,2}$/.test(c)).slice(0, 30) };
 };
 /**
  * The Fiche niveaux for a request: the codes the class knows, and the capacities to cover: the ones ticked (b.concepts),
@@ -417,6 +421,7 @@ const pickSettings = (s: any) => {
   if (s && "netAlerts" in s) o.netAlerts = !!s.netAlerts;
   if (s && "files" in s) o.files = !!s.files;
   if (s && "maxFiles" in s) o.maxFiles = Math.max(1, Math.min(20, Math.round(Number(s.maxFiles) || 8)));
+  if (s && "maxRuns" in s) o.maxRuns = runsOf(s.maxRuns);
   if (s && "fileKB" in s) o.fileKB = Math.max(5, Math.min(100, Math.round(Number(s.fileKB) || 20)));
   if (s && "concepts" in s) o.concepts = (Array.isArray(s.concepts) ? s.concepts : []).map(String).filter((c: string) => /^S\d{1,2}\.[CFMBE]\d{1,2}$/.test(c)).slice(0, 30);
   return o;
@@ -802,7 +807,6 @@ export async function learnerEvent(env: Env, takerId: number, b: any) {
   return { ok: true };
 }
 
-const MAX_SERVER_RUNS = 40;
 /**
  * Run: the files are saved, the checks are compared with the expected values (here, never on the page). HTML/CSS/JS
  * and SQL ran in the browser (the page sends what it measured); PHP and Node.js run here, on the runner.
@@ -818,13 +822,14 @@ export async function runItem(env: Env, takerId: number, b: any) {
   let output: string | null = null, error: string | null = null;
   if (s.runtime === "php" || s.runtime === "node") {
     const used = parse<MiseEvent[]>(t.events, []).filter((e) => e[1] === "run" && e[3] === 1).length;
-    if (used >= MAX_SERVER_RUNS) return { error: `Tu as utilisé tes ${MAX_SERVER_RUNS} exécutions sur le serveur.` };
+    const max = settingsOf(m).maxRuns;
+    if (used >= max) return { error: `Tu as utilisé tes ${max} exécutions sur le serveur.` };
     const lang = s.runtime === "php" ? "php" : "javascript";
     const main = s.files.find((f) => f.lang === lang) ?? s.files[0];
     const stdins = [...new Set(["", ...s.checks.filter((k) => k.type === "output" && k.stdin).map((k) => k.stdin!)])].slice(0, 3);
     try {
-      const code = lang === "php" ? phpWithIncludes(files, main.name) : files[main.name];
-      const outs = await Promise.all(stdins.map((x) => runOnce(env, lang, code, x)));
+      const { code, lines } = lang === "php" ? withPrelude(s.prelude, phpWithIncludes(files, main.name)) : { code: files[main.name], lines: 0 };
+      const outs = (await Promise.all(stdins.map((x) => runOnce(env, lang, code, x)))).map((o) => ({ ...o, out: fixLines(o.out, lines), err: fixLines(o.err, lines) }));
       output = outs[0].out; error = outs[0].ok ? null : outs[0].err || null;
       // each output check with the input it asks for
       const byStdin = new Map(stdins.map((x, i) => [x, outs[i].out]));

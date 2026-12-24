@@ -375,7 +375,7 @@ function mesContentTab(root) {
       <p class="small">${s.competencies.map((x) => compChip(x)).join(" ")} ${s.notions.map((n) => `<span class="tag lang">${esc(n)}</span>`).join(" ")}</p>
       <ol class="small">${s.questions.map((q) => `<li>${esc(q.replace(/^\s*\d+\s*[.)-]\s*/, ""))}</li>`).join("")}</ol>
       <p class="small"><b>Expected:</b> ${esc(s.expected)}</p>
-      <details><summary class="small"><b>Starter code</b> (${s.files.map((f) => esc(f.name)).join(", ")})</summary>${s.files.map((f) => `<p class="small muted" style="margin:8px 0 2px">${esc(f.name)}</p><pre class="code-view">${esc(f.starter || "(empty)")}</pre>`).join("")}${s.schema ? `<p class="small muted" style="margin:8px 0 2px">Database</p><pre class="code-view">${esc(s.schema)}</pre>` : ""}</details>
+      <details><summary class="small"><b>Starter code</b> (${s.files.map((f) => esc(f.name)).join(", ")})</summary>${s.files.map((f) => `<p class="small muted" style="margin:8px 0 2px">${esc(f.name)}</p><pre class="code-view">${esc(f.starter || "(empty)")}</pre>`).join("")}${s.schema ? `<p class="small muted" style="margin:8px 0 2px">Database</p><pre class="code-view">${esc(s.schema)}</pre>` : ""}${s.prelude ? `<p class="small muted" style="margin:8px 0 2px">Prelude (run before the learner's code, not shown to them)</p><pre class="code-view">${esc(s.prelude)}</pre>` : ""}</details>
       <details><summary class="small"><b>Reference solution</b> <span class="muted">(never sent to the learners)</span></summary>${s.solution.map((f) => `<p class="small muted" style="margin:8px 0 2px">${esc(f.name)}</p><pre class="code-view">${esc(f.content)}</pre>`).join("")}</details>
       <details><summary class="small"><b>Automatic checks</b> (${s.checks.length}) · <b>likely mistakes</b>: ${s.errorHints.map(esc).join(", ")}</summary>
         <ul class="small">${s.checks.map((k) => `<li>${esc(k.label)} <span class="muted">· ${esc(CHECK_TYPE[k.type] || k.type)}: ${esc(mesCheckDesc(k))}</span></li>`).join("") || "<li class='muted'>No automatic check: you grade it.</li>"}</ul></details>
@@ -416,6 +416,7 @@ async function mesEditor(root) {
     <label>Sub-questions <span class="muted">(one per line)</span></label>${ta(`s.${i}.questions`, x.questions.join("\n"), 110)}
     <label>Expected behaviour</label>${ta(`s.${i}.expected`, x.expected, 50)}
     ${x.files.map((f, k) => `<label>Starter code · <code>${esc(f.name)}</code></label><textarea data-e="s.${i}.f.${k}" class="code-ta" spellcheck="false" style="min-height:90px">${esc(f.starter)}</textarea>`).join("")}
+    ${x.runtime === "php" ? `<details ${x.prelude ? "open" : ""}><summary class="small"><b>Prelude</b> <span class="muted">(PHP run before the learner's code: the data, a $pdo… never sent to the learners)</span></summary><textarea data-e="s.${i}.prelude" class="code-ta" spellcheck="false" style="min-height:90px">${esc(x.prelude || "")}</textarea></details>` : ""}
     <details><summary class="small"><b>Reference solution</b> <span class="muted">(never sent to the learners)</span></summary>${x.solution.map((f, k) => `<label><code>${esc(f.name)}</code></label><textarea data-e="s.${i}.sol.${k}" class="code-ta" spellcheck="false" style="min-height:140px">${esc(f.content)}</textarea>`).join("")}</details>
   </section>`;
   const qHtml = (q, i) => `<div class="mes-ed-q"><b>Q${i + 1}</b>
@@ -452,6 +453,7 @@ async function mesEditor(root) {
       situations: c.situations.map(({ id, ...x }, i) => ({ ...x, title: val(`s.${i}.title`), context: val(`s.${i}.context`), difficulty: Number(val(`s.${i}.difficulty`)), points: Number(val(`s.${i}.points`)),
         notions: list(val(`s.${i}.notions`)), competencies: codes(val(`s.${i}.competencies`)),
         questions: val(`s.${i}.questions`).split("\n").map((y) => y.trim()).filter(Boolean), expected: val(`s.${i}.expected`),
+        ...(x.runtime === "php" ? { prelude: val(`s.${i}.prelude`) } : {}),
         files: x.files.map((f, k) => ({ ...f, starter: val(`s.${i}.f.${k}`) })), solution: x.solution.map((f, k) => ({ ...f, content: val(`s.${i}.sol.${k}`) })),
         checks: x.checks.map(({ id: _, ...k }) => k) })),
       qcm: c.qcm.map(({ id, code: _c, ...q }, i) => {
@@ -477,7 +479,7 @@ function mesCheckDesc(k) {
     case "dom-exists": return `${k.selector} × ${k.min || 1}+`;
     case "dom-text": return `${k.selector} contains “${k.contains}”${k.actions ? ` after ${k.actions.length} action(s)` : ""}`;
     case "css": return `${k.selector} { ${k.property}: ${k.value} }`;
-    case "console": case "output": return `contains “${k.contains}”`;
+    case "console": case "output": return k.exact ? `exact output (${(k.expected || "").split("\n").length} line(s))` : `contains “${k.contains}”`;
     case "js": return `${k.expr} === ${JSON.stringify(k.equals)}`;
     case "sql-rows": return `${(k.rows || []).length} row(s)${k.ordered ? ", in order" : ""}`;
   }
@@ -734,6 +736,7 @@ async function mesLaunchDialog(pre = []) {
     <label class="check"><input type="checkbox" id="ml-np" ${m.settings.noPaste ? "checked" : ""}> <span><b>Block copy-paste</b> in the editor <span class="muted small">(off: pastes are allowed and recorded, with what was pasted)</span></span></label>
     <div class="seg-row" style="margin:4px 0"><label class="check" style="margin:0"><input type="checkbox" id="ml-files" ${m.settings.files !== false ? "checked" : ""}> <span><b>Allow creating files</b> <span class="muted small">(HTML/CSS/JS and PHP situations: new files, renamed or deleted; starter files can't be deleted)</span></span></label>
       <label class="small" for="ml-maxf">Files at most</label><input type="number" id="ml-maxf" min="1" max="20" value="${m.settings.maxFiles || 8}" style="width:72px"></div>
+    ${(m.content?.situations || []).some((x) => x.runtime === "php" || x.runtime === "node") ? `<div class="seg-row" style="margin:4px 0"><label class="small" for="ml-runs"><b>Server runs per learner</b> <span class="muted">(PHP / Node.js code, for the whole mise)</span></label><input type="number" id="ml-runs" min="1" max="500" value="${m.settings.maxRuns || 40}" style="width:80px"></div>` : ""}
     <label class="check"><input type="checkbox" id="ml-ch" ${m.settings.channel ? "checked" : ""}> <span>Post a short message in the class channel</span></label>
     <label class="check"><input type="checkbox" id="ml-dm" checked> <span>Send each learner their link by DM</span></label>`,
   [{ label: "Launch", primary: true, action: async () => {
@@ -747,7 +750,7 @@ async function mesLaunchDialog(pre = []) {
     const at = $("#ml-when").value === "at" ? Math.round(new Date($("#ml-at").value).getTime() / 1000) : 0;
     if ($("#ml-when").value === "at" && !(at > 0)) throw new Error("Pick the start time.");
     const r = await api(`/mises/${m.id}/launch`, { method: "POST", body: { students, only: who === "test", testers, startsAt: at || null, minutes: Number($("#ml-min").value) || 0,
-      lockScreen: $("#ml-fs").checked, oneDevice: $("#ml-od").checked, netAlerts: $("#ml-net").checked, noPaste: $("#ml-np").checked, files: $("#ml-files").checked, maxFiles: Number($("#ml-maxf").value) || 8, channel: $("#ml-ch").checked, send: $("#ml-dm").checked } });
+      lockScreen: $("#ml-fs").checked, oneDevice: $("#ml-od").checked, netAlerts: $("#ml-net").checked, noPaste: $("#ml-np").checked, files: $("#ml-files").checked, maxFiles: Number($("#ml-maxf").value) || 8, ...($("#ml-runs") ? { maxRuns: Number($("#ml-runs").value) || 40 } : {}), channel: $("#ml-ch").checked, send: $("#ml-dm").checked } });
     dlg.close(); MSIT.d = r; MSIT.tab = "live";
     toast(`${r.invited} learner(s) · ${r.sent} DM sent${r.sent < r.invited ? " · copy the links of the others in Live" : ""}`);
     mesRender();
