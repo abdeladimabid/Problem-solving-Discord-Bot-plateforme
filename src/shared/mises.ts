@@ -92,12 +92,14 @@ export interface Check {
   property?: string; value?: string;                               // css: the computed value of a property
   expr?: string; equals?: unknown;                                 // js: an expression evaluated after the code ran
   stdin?: string;                                                  // output: what the program reads
+  exact?: boolean; expected?: string;                              // output: the whole output, line by line (else "contains")
   rows?: (string | number | null)[][]; ordered?: boolean;          // sql-rows: the rows the query must return
 }
 export interface MiseFile { name: string; lang: FileLang; starter: string }
 export interface Situation {
   id: string; title: string; context: string; difficulty: number; competencies: string[]; notions: string[]; skills: string[];
   runtime: Runtime; files: MiseFile[]; schema?: string; questions: string[]; expected: string;
+  prelude?: string;      // PHP: code run before the learner's (the data, a $pdo…), teacher only: never sent to the page
   solution: { name: string; content: string }[]; checks: Check[]; errorHints: string[]; points: number;
   concepts?: string[];   // the items of the Fiche niveaux it checks ("S2.M3": concepts.ts)
 }
@@ -262,6 +264,12 @@ export function checkMise(raw: unknown, o: CheckOpts = {}): { problems: Problem[
       schema = code(s.schema);
       if (schema.length < 10 || schema.length > 20000) bad(`"schema": the CREATE TABLE and INSERT statements of the database (10 to 20000 characters).`);
     }
+    let prelude: string | undefined;
+    if (s.prelude != null && s.prelude !== "") {
+      prelude = code(s.prelude);
+      if (runtime !== "php") bad(`"prelude": only for a PHP situation.`);
+      else if (!prelude || prelude.length > 20000) bad(`"prelude": the PHP code run before the learner's (20000 characters at most).`);
+    }
     const qs = (Array.isArray(s.questions) ? s.questions : []).map(text);
     if (!Array.isArray(s.questions) || qs.length < 1 || qs.length > 8) bad(`"questions": the task as 1 to 8 numbered sub-questions.`);
     if (qs.some((x: string) => x.length < 5 || x.length > 500)) bad(`"questions": each sub-question 5 to 500 characters.`);
@@ -305,7 +313,7 @@ export function checkMise(raw: unknown, o: CheckOpts = {}): { problems: Problem[
     }
     const sc = itemConcepts(s.concepts, o, bad);
     sits.push({ id: `m${i + 1}`, title: t, context: ctx, difficulty: diff, competencies: comps(s.competencies, bad, where), notions: notions.slice(0, 5), skills: skills(s.skills, bad),
-      runtime, files, ...(schema ? { schema } : {}), questions: qs, expected, solution: sol, checks, errorHints: [...new Set(hints.filter((h: string) => CAT_IDS.has(h)))] as string[], points: pts, ...(sc.length ? { concepts: sc } : {}) });
+      runtime, files, ...(schema ? { schema } : {}), ...(prelude && runtime === "php" ? { prelude } : {}), questions: qs, expected, solution: sol, checks, errorHints: [...new Set(hints.filter((h: string) => CAT_IDS.has(h)))] as string[], points: pts, ...(sc.length ? { concepts: sc } : {}) });
   });
   // increasing difficulty: never going down; from 3 situations on, it starts very easy and ends harder
   if (!o.free && sits.length === rawSits.length && sits.length > 1 && sits.every((s) => s.difficulty >= 1 && s.difficulty <= 5)) {
@@ -418,7 +426,14 @@ function cleanCheck(c: any, k: number, runtime: Runtime, files: string[], bad: (
       if (!/^-?[a-z][a-z-]{1,40}$/.test(out.property)) bad(`"property": a CSS property like display or background-color.`);
       if (!out.value || out.value.length > 100) bad(`"value": the expected value (as the browser computes it: 16px, flex, rgb(…) or #hex).`);
       break;
-    case "console": case "output": out.contains = text(c.contains); if (!out.contains || out.contains.length > 300) bad(`"contains": the text expected in the ${type === "console" ? "console" : "output"} (1 to 300 characters).`);
+    case "output": if (c.exact === true) {
+        out.exact = true; out.expected = exactOut(c.expected);
+        if (!out.expected || out.expected.length > 3000) bad(`"expected": the exact output of the program (1 to 3000 characters).`);
+        if (c.stdin != null) out.stdin = String(c.stdin).slice(0, 2000);
+        break;
+      }
+    // falls through
+    case "console": out.contains = text(c.contains); if (!out.contains || out.contains.length > 300) bad(`"contains": the text expected in the ${type === "console" ? "console" : "output"} (1 to 300 characters).`);
       if (type === "output" && c.stdin != null) out.stdin = String(c.stdin).slice(0, 2000);
       if (type === "console") { const a = actions(); if (a) out.actions = a; }
       break;
@@ -479,6 +494,8 @@ function probeOf(k: Check): { probe?: { kind: string; selector?: string; propert
 
 // ------------------------------------------------------------------ comparing the measures with the expected values
 export interface Measure { probes?: Record<string, unknown>; console?: string; rows?: unknown[][] | null; output?: string }
+/** An exact output: the line ends as LF, no spaces or tabs at the end of a line, no empty lines at the end (case kept). */
+export const exactOut = (s: unknown) => String(s ?? "").replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/[ \t]+$/, "")).join("\n").replace(/\n+$/, "");
 const normText = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
 const NAMED: Record<string, string> = { black: "0,0,0", white: "255,255,255", red: "255,0,0", green: "0,128,0", blue: "0,0,255", yellow: "255,255,0", orange: "255,165,0", gray: "128,128,128", grey: "128,128,128", purple: "128,0,128", pink: "255,192,203", transparent: "0,0,0,0" };
 /** A CSS value as the browser computes it: colours as r,g,b(,a), spaces and case aside. */
@@ -526,7 +543,7 @@ export function evaluateChecks(s: Pick<Situation, "checks" | "files">, files: Re
       case "dom-text": ok = got != null && normText(got).includes(normText(k.contains)); break;
       case "css": ok = got != null && normCss(got) === normCss(k.value); break;
       case "console": ok = normText(k.actions ? got : m.console).includes(normText(k.contains)); break;
-      case "output": ok = normText(m.output).includes(normText(k.contains)); break;
+      case "output": ok = k.exact ? exactOut(m.output) === k.expected : normText(m.output).includes(normText(k.contains)); break;
       case "js": {
         let v: unknown = got;
         if (typeof got === "string") { try { v = JSON.parse(got); } catch { v = got; } }
@@ -631,6 +648,18 @@ export function phpWithIncludes(files: Record<string, string>, main: string): st
   });
   return expand(String(files[main] ?? ""), 1);
 }
+/**
+ * A PHP situation's prelude (the data, a $pdo…) runs first, then the learner's code, as one script. `lines`: how many
+ * lines the prelude adds, to give PHP's messages the learner's own line numbers back (fixLines).
+ */
+export function withPrelude(prelude: string | undefined, code: string): { code: string; lines: number } {
+  if (!prelude) return { code, lines: 0 };
+  const body = prelude.replace(/^\s*<\?php\b/, "").replace(/\?>\s*$/, "").trim();
+  const head = `<?php\n${body}\n?>`;
+  return { code: head + (/^\s*<\?php\b/.test(code) ? code.replace(/^\s*/, "") : code), lines: head.split("\n").length - 1 };
+}
+/** "… in /tmp/x.php on line 42": the line in the learner's file (the prelude's lines taken off). */
+export const fixLines = (s: string, lines: number) => (lines ? s.replace(/( on line )(\d+)/g, (_a, w, n) => w + Math.max(1, Number(n) - lines)) : s);
 /** Each item's score (the teacher's when they changed it), and the total in % weighted by the points. */
 export function scoreMise(c: MiseContent, d: TakerData): { items: Record<string, { auto: number | null; score: number | null; teacher: boolean; attempted: boolean }>; total: number; toGrade: number } {
   const items: Record<string, { auto: number | null; score: number | null; teacher: boolean; attempted: boolean }> = {};
